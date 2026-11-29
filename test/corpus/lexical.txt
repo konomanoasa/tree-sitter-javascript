@@ -1,0 +1,165 @@
+==================
+Unicode names and decimal BigInts are distinct expression operands
+==================
+π; 1_000n;
+
+---
+
+(module
+  (expression_statement expression: (identifier))
+  (expression_statement expression: (bigint)))
+
+==================
+Consecutive numeric separators are invalid
+:error
+==================
+1__0;
+
+---
+
+==================
+Identifier escapes retain their source spelling
+==================
+\u{3c0}x\u0031;
+
+---
+
+(module (expression_statement expression: (identifier)))
+
+==================
+An escape cannot start an identifier with a digit
+:error
+==================
+\u0030;
+
+---
+
+==================
+A reserved name remains reserved when escaped
+:error
+==================
+\u0069f;
+
+---
+
+==================
+Only an initial hashbang is recognized
+==================
+#!/usr/bin/env node
+true;
+
+---
+
+(module (hashbang_comment) (expression_statement expression: (boolean)))
+
+==================
+Whitespace before a hashbang is invalid
+:error
+==================
+
+ #!js
+true;
+
+---
+
+==================
+BOM whitespace and string content retain separate ranges
+==================
+﻿π;﻿'﻿';
+
+---
+
+(module
+  (expression_statement expression: (identifier))
+  (expression_statement expression: (string (string_content))))
+
+==================
+String escapes separate the surrounding content
+==================
+"a\u{1f642}b";
+
+---
+
+(module
+  (expression_statement
+    expression: (string (string_content) (escape_sequence) (string_content))))
+
+==================
+Out of range code point in a string
+:error
+==================
+"\u{110000}";
+
+---
+
+==================
+Strict strings reject legacy octal escapes
+:error
+==================
+"\07";
+
+---
+
+==================
+A block comment spans a line terminator
+==================
+123.5e-1; /* a
+b */ null;
+
+---
+
+(module
+  (expression_statement expression: (number))
+  (comment)
+  (expression_statement expression: (null)))
+
+==================
+A leading BOM preserves the original byte ranges
+:cst
+==================
+﻿π; 1_000n;
+---
+0:3  - 0:15   module
+0:3  - 0:6      expression_statement
+0:3  - 0:5        expression: identifier `π`
+0:5  - 0:6        ";"
+0:8  - 0:15     expression_statement
+0:8  - 0:14       expression: bigint `1_000n`
+0:14 - 0:15       ";"
+
+==================
+A numeric literal cannot touch the word operator that follows it
+:error
+==================
+0xFninstanceof Object;
+
+---
+
+
+
+==================
+A decimal and a word operator can meet across a block comment
+==================
+1./*unit*/in data;
+
+---
+
+(module
+  (expression_statement
+    expression: (binary_expression left: (number) (comment) right: (identifier))))
+
+==================
+One- and two-character Unicode identifiers start statements after a restricted return
+==================
+function f() { return
+π
+雪雪; }
+
+---
+
+(module
+  (function_declaration name: (identifier) parameters: (formal_parameters)
+    body: (statement_block
+      (return_statement)
+      (expression_statement expression: (identifier))
+      (expression_statement expression: (identifier)))))

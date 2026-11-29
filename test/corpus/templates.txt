@@ -1,0 +1,62 @@
+==================
+Nested template substitutions own their closing braces
+==================
+`a${`b${x}`}`;
+
+---
+
+(module
+  (expression_statement
+    expression: (template_string
+      (template_content)
+      (template_substitution
+        expression: (template_string
+          (template_content)
+          (template_substitution expression: (identifier)))))))
+
+==================
+An invalid escape is represented in a tagged template
+==================
+tag`\uZ`;
+
+---
+
+(module
+  (expression_statement
+    expression: (tagged_template
+      tag: (identifier)
+      template: (template_string (invalid_escape_sequence) (template_content)))))
+
+==================
+An invalid escape rejects an untagged template
+:error
+==================
+`\uZ`;
+
+---
+
+==================
+An unfinished substitution uses standard recovery
+:error
+==================
+`x${a;
+
+---
+
+==================
+A tagged template keeps all digits of each invalid escape
+:cst
+==================
+t`\09\u{110000ff}`;
+---
+0:0  - 0:19   module
+0:0  - 0:19     expression_statement
+0:0  - 0:18       expression: tagged_template
+0:0  - 0:1          tag: identifier `t`
+0:1  - 0:18         template: template_string
+0:1  - 0:2            "\`"
+0:2  - 0:5            invalid_escape_sequence `\\09`
+0:5  - 0:16           invalid_escape_sequence `\\u{110000ff`
+0:16 - 0:17           template_content `}`
+0:17 - 0:18           "\`"
+0:18 - 0:19       ";"

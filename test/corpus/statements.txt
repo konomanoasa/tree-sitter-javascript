@@ -1,0 +1,499 @@
+==================
+A newline after return terminates it before the next expression
+==================
+function f(){ return
+x; }
+
+---
+
+(module
+  (function_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (return_statement)
+      (expression_statement expression: (identifier)))))
+
+==================
+A same-line return owns the expression
+==================
+function f(){return x}
+
+---
+
+(module
+  (function_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block (return_statement argument: (identifier)))))
+
+==================
+Parentheses on the next line continue a call
+==================
+a
+(b)
+
+---
+
+(module
+  (expression_statement
+    expression: (call_expression
+      function: (identifier)
+      arguments: (arguments (identifier)))))
+
+==================
+An uninitialized binding can end before a parenthesized statement
+==================
+let x
+(y)
+
+---
+
+(module
+  (lexical_declaration (variable_declarator name: (identifier)))
+  (expression_statement expression: (parenthesized_expression (identifier))))
+
+==================
+A multiline comment terminates a restricted return
+==================
+function f(){return /*a
+b*/ x}
+
+---
+
+(module
+  (function_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (return_statement (comment))
+      (expression_statement expression: (identifier)))))
+
+==================
+A newline cannot separate throw from its argument
+:error
+==================
+function f(){throw
+x}
+
+---
+
+==================
+A module cannot return from a nested block
+:error
+==================
+{return;}
+
+---
+
+==================
+An arrow body can return from a nested block
+==================
+const f = (x) => { if (x) return x; };
+
+---
+
+(module
+  (lexical_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (arrow_function
+        parameters: (formal_parameters (identifier))
+        body: (statement_block
+          (if_statement
+            condition: (identifier)
+            consequence: (return_statement argument: (identifier))))))))
+
+==================
+An ordinary function cannot use await as an operator
+:error
+==================
+function f(){await p;}
+
+---
+
+==================
+An async function awaits within its body
+==================
+async function f(){ await p; }
+
+---
+
+(module
+  (async_function_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement expression: (await_expression argument: (identifier))))))
+
+==================
+A generator yields a delegated expression
+==================
+function* g(){yield* xs;}
+
+---
+
+(module
+  (generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement expression: (yield_expression argument: (identifier))))))
+
+==================
+Object bindings own a default initializer
+==================
+const {x: y = 1} = input;
+
+---
+
+(module
+  (lexical_declaration
+    (variable_declarator
+      name: (object_pattern
+        (pair_pattern
+          name: (identifier)
+          value: (assignment_pattern left: (identifier) right: (number))))
+      value: (identifier))))
+
+==================
+A class field and a member reference preserve the private name
+==================
+class C { #x; read() { return this.#x; } }
+
+---
+
+(module
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (class_field name: (private_identifier))
+      (method_definition
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (statement_block
+          (return_statement
+            argument: (member_expression
+              object: (this)
+              property: (private_identifier))))))))
+
+==================
+Updates separated by a line terminator start a prefix expression
+==================
+a
+++b
+
+---
+
+(module
+  (expression_statement expression: (identifier))
+  (expression_statement expression: (update_expression argument: (identifier))))
+
+==================
+A newline between parameters and an arrow is invalid
+:error
+==================
+(x)
+=> x;
+
+---
+
+==================
+A do-while statement can end on the same line
+==================
+do {} while (x) y;
+
+---
+
+(module
+  (do_statement body: (statement_block) condition: (identifier))
+  (expression_statement expression: (identifier)))
+
+==================
+Private brand checks use a private identifier on the left of in
+==================
+class C { #x; has(o){return #x in o;} }
+
+---
+
+(module
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (class_field name: (private_identifier))
+      (method_definition
+        name: (identifier)
+        parameters: (formal_parameters (identifier))
+        body: (statement_block
+          (return_statement
+            argument: (binary_expression
+              left: (private_identifier)
+              right: (identifier))))))))
+
+==================
+A const binding needs an initializer
+:error
+==================
+const x;
+
+---
+
+==================
+A destructuring declaration needs an initializer
+:error
+==================
+let {x};
+
+---
+
+==================
+A strict binding cannot shadow eval
+:error
+==================
+let eval;
+
+---
+
+==================
+Optional chains cannot be assignment targets
+:error
+==================
+a?.b = 1;
+
+---
+
+==================
+A literal cannot be assigned
+:error
+==================
+1 = x;
+
+---
+
+==================
+A shorthand default belongs to the destructuring assignment
+==================
+({a = 1} = obj);
+
+---
+
+(module
+  (expression_statement
+    expression: (parenthesized_expression
+      (assignment_expression
+        left: (assignment_object_pattern
+          (shorthand_assignment_pattern left: (identifier) right: (number)))
+        right: (identifier)))))
+
+==================
+An unparenthesized in operator cannot appear in a three-part for initializer
+:error
+==================
+for (a in b; ; ) {}
+
+---
+
+==================
+A parenthesized in expression can initialize a for loop
+==================
+for ((a in b); ; ) {}
+
+---
+
+(module
+  (for_statement
+    initializer: (parenthesized_expression
+      (binary_expression left: (identifier) right: (identifier)))
+    body: (statement_block)))
+
+==================
+A class-private method cannot be declared in an object literal
+:error
+==================
+({ #x(){} });
+
+---
+
+==================
+A synchronous for-of excludes bare async even across line terminators
+:error
+==================
+for (async /*
+*/ of values) {}
+
+---
+
+==================
+A for-await-of loop permits async as its assignment target
+==================
+for await (async of values) {}
+
+---
+
+(module
+  (for_of_statement left: (identifier) right: (identifier) body: (statement_block)))
+
+==================
+An async arrow with parameter of can initialize a three-part for
+==================
+for (async of => of; ; ) {}
+
+---
+
+(module
+  (for_statement
+    initializer: (arrow_function parameters: (identifier) body: (identifier))
+    body: (statement_block)))
+
+==================
+Switch cases retain their statements and default position
+==================
+switch (x) { case 0: break; default: debugger; }
+
+---
+
+(module
+  (switch_statement
+    value: (identifier)
+    (switch_case value: (number) (break_statement))
+    (switch_default (debugger_statement))))
+
+==================
+The catch binding and the finalizer belong to the try statement
+==================
+try { throw value; } catch (e) {} finally {}
+
+---
+
+(module
+  (try_statement
+    body: (statement_block (throw_statement argument: (identifier)))
+    handler: (catch_clause parameter: (identifier) body: (statement_block))
+    finalizer: (finally_clause body: (statement_block))))
+
+==================
+A computed method follows an uninitialized field while an index continues its initializer
+==================
+class C {
+  x
+  [name]() {}
+  value = obj
+  [key]
+}
+
+---
+
+(module
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (class_field name: (identifier))
+      (method_definition name: (computed_property_name (identifier))
+        parameters: (formal_parameters) body: (statement_block))
+      (class_field name: (identifier) value: (member_expression
+        object: (identifier) property: (identifier))))))
+
+==================
+Line breaks preserve static fields, accessors, generators and static blocks
+==================
+class C {
+  static
+  x;
+  get
+  value() {}
+  static
+  *entries() {}
+  static
+  {}
+}
+
+---
+
+(module
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (class_field name: (identifier))
+      (method_definition name: (identifier) body: (statement_block))
+      (static_method (method_definition name: (identifier)
+        parameters: (formal_parameters) body: (statement_block)))
+      (class_static_block body: (statement_block)))))
+
+==================
+A line break before the property name preserves setter arity
+:error
+==================
+class C { set
+  value() {} }
+
+---
+
+==================
+A line terminator after yield permits a following sequence comma
+==================
+function* f(){yield
+, value;}
+
+---
+
+(module
+  (generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement expression: (sequence_expression
+        (yield_expression) (identifier))))))
+
+==================
+An unbraced if body cannot start with async function on the same line
+:error
+==================
+if (cond) async /* gap */ function f() {}
+
+---
+
+==================
+Async generator parameters retain yield and await in a default initializer
+==================
+async function* f(p = yield await x) {}
+
+---
+
+(module
+  (async_generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters
+      (assignment_pattern left: (identifier)
+        right: (yield_expression argument: (await_expression argument: (identifier)))))
+    body: (statement_block)))
+
+==================
+A field initializer inherits Yield while a static block supplies Await
+==================
+function* g() { class C { x = yield v; static { await p; } } }
+
+---
+
+(module
+  (generator_declaration name: (identifier) parameters: (formal_parameters)
+    body: (statement_block
+      (class_declaration name: (identifier) body: (class_body
+        (class_field name: (identifier) value: (yield_expression argument: (identifier)))
+        (class_static_block body: (statement_block
+          (expression_statement expression: (await_expression argument: (identifier))))))))))
+
+==================
+A static block does not inherit Return from an enclosing function
+:error
+==================
+function f() { class C { static { return; } } }
+
+---
+
+==================
+An async arrow head cannot use its enclosing generator's yield parameter
+:error
+==================
+function* g() { const f = async (p = yield x) => p; }
+
+---

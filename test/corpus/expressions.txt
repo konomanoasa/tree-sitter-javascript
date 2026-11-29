@@ -1,0 +1,229 @@
+==================
+Multiplication binds more tightly than addition
+==================
+a + b * c;
+
+---
+
+(module
+  (expression_statement
+    expression: (binary_expression
+      left: (identifier)
+      right: (binary_expression left: (identifier) right: (identifier)))))
+
+==================
+Assignment associates to the right
+==================
+a = b = c;
+
+---
+
+(module
+  (expression_statement
+    expression: (assignment_expression
+      left: (identifier)
+      right: (assignment_expression left: (identifier) right: (identifier)))))
+
+==================
+Parentheses allow logical OR on the right of coalescing
+==================
+a ?? (b || c);
+
+---
+
+(module
+  (expression_statement
+    expression: (binary_expression
+      left: (identifier)
+      right: (parenthesized_expression
+        (binary_expression left: (identifier) right: (identifier))))))
+
+==================
+Unparenthesized coalescing and logical OR cannot mix
+:error
+==================
+a ?? b || c;
+
+---
+
+==================
+An unparenthesized unary operand cannot precede exponentiation
+:error
+==================
+-x ** y;
+
+---
+
+==================
+Optional calls own arguments and computed members own indices
+==================
+a?.(b)[i];
+
+---
+
+(module
+  (expression_statement
+    expression: (member_expression
+      object: (call_expression
+        function: (identifier)
+        arguments: (arguments (identifier)))
+      property: (identifier))))
+
+==================
+Arrays preserve omissions and object properties own their values
+==================
+[,{x: a}, ...rest];
+
+---
+
+(module
+  (expression_statement
+    expression: (array
+      (object (property name: (identifier) value: (identifier)))
+      (spread_element argument: (identifier)))))
+
+==================
+Division associates to the left
+==================
+a / b / c;
+
+---
+
+(module
+  (expression_statement
+    expression: (binary_expression
+      left: (binary_expression left: (identifier) right: (identifier))
+      right: (identifier))))
+
+==================
+A decimal digit after question-dot starts a conditional branch
+==================
+a?.3:0;
+
+---
+
+(module
+  (expression_statement
+    expression: (conditional_expression
+      condition: (identifier)
+      consequence: (number)
+      alternative: (number))))
+
+==================
+An object assignment rest property requires a simple target
+:error
+==================
+({...{x}} = value);
+
+---
+
+==================
+A doubled sign after a literal cannot split into binary and unary operators
+:error
+==================
+1+++value;
+
+---
+
+
+
+==================
+A decrement token cannot split across a parenthesized target and an index
+:error
+==================
+(x)--[y];
+
+---
+
+
+
+==================
+Whitespace separates binary plus from a prefix increment
+==================
+1 + ++x;
+
+---
+
+(module
+  (expression_statement
+    expression: (binary_expression
+      left: (number)
+      right: (update_expression argument: (identifier)))))
+
+==================
+A private brand test cannot be the unparenthesized operand of a shift
+:error
+==================
+class C { #p; has(obj) { return 1 << #p in obj; } }
+
+---
+
+
+
+==================
+A private brand test accepts a shift on its right and binds before equality
+==================
+class C { #p; has(obj) { return ready === #p in obj >> 1; } }
+
+---
+
+(module
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (class_field name: (private_identifier))
+      (method_definition
+        name: (identifier)
+        parameters: (formal_parameters (identifier))
+        body: (statement_block
+          (return_statement
+            argument: (binary_expression
+              left: (identifier)
+              right: (binary_expression
+                left: (private_identifier)
+                right: (binary_expression left: (identifier) right: (number))))))))))
+
+==================
+A question mark before a decimal fraction continues a conditional after an update
+==================
+x++
+?.5 : y;
+
+---
+
+(module
+  (expression_statement expression: (conditional_expression
+    condition: (update_expression argument: (identifier))
+    consequence: (number)
+    alternative: (identifier))))
+
+==================
+A newline before a template cannot terminate an optional chain to evade its tag restriction
+:error
+==================
+obj?.key
+`x`;
+
+---
+
+==================
+A parenthesized optional chain can tag a template across a newline
+==================
+(obj?.key)
+`x`;
+
+---
+
+(module
+  (expression_statement expression: (tagged_template
+    tag: (parenthesized_expression
+      (member_expression object: (identifier) property: (identifier)))
+    template: (template_string (template_content)))))
+
+==================
+A word operator cannot be a prefix of an escaped identifier
+:error
+==================
+value instanceof\u{54};
+
+---

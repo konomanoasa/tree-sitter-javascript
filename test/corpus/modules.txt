@@ -1,0 +1,152 @@
+==================
+An empty module has no items
+==================
+
+---
+
+(module)
+
+==================
+An empty export clause belongs to its declaration
+==================
+export {};
+
+---
+
+(module
+  (export_declaration
+    clause: (named_exports)))
+
+==================
+Imported and exported aliases keep their names
+==================
+import { x as y } from "m"; export { y as z };
+
+---
+
+(module
+  (import_declaration
+    clause: (import_clause
+      (named_imports (import_specifier name: (identifier) alias: (identifier))))
+    source: (string (string_content)))
+  (export_declaration
+    clause: (named_exports
+      (export_specifier name: (identifier) alias: (identifier)))))
+
+==================
+Import attributes continue across a line terminator
+==================
+import "m"
+with { type: "json" };
+
+---
+
+(module
+  (import_declaration
+    source: (string (string_content))
+    attributes: (import_attributes
+      (import_attribute key: (identifier) value: (string (string_content))))))
+
+==================
+Export default permits an anonymous async declaration
+==================
+export default async function(){}
+
+---
+
+(module
+  (export_declaration
+    declaration: (async_function_declaration
+      parameters: (formal_parameters)
+      body: (statement_block))))
+
+==================
+Top-level await wraps a dynamic import call
+==================
+await import("m");
+
+---
+
+(module
+  (expression_statement
+    expression: (await_expression
+      argument: (import_call source: (string (string_content))))))
+
+==================
+CommonJS-looking calls remain ordinary calls
+==================
+require("m");
+
+---
+
+(module
+  (expression_statement
+    expression: (call_expression
+      function: (identifier)
+      arguments: (arguments (string (string_content))))))
+
+==================
+A Script HTML comment is invalid in a module
+:error
+==================
+<!-- x
+
+---
+
+==================
+TypeScript annotations are outside the module grammar
+:error
+==================
+const x: number = 1;
+
+---
+
+==================
+JSX elements are outside the module grammar
+:error
+==================
+const el = <X/>;
+
+---
+
+==================
+A local export requires an identifier reference for its original name
+:error
+==================
+export { default as local };
+
+---
+
+==================
+A re-export allows string names among identifier references
+==================
+export { x, "external" as name, y } from 'm';
+
+---
+
+(module
+  (export_declaration
+    clause: (named_exports
+      (export_specifier name: (identifier))
+      (export_specifier name: (string (string_content)) alias: (identifier))
+      (export_specifier name: (identifier)))
+    source: (string (string_content))))
+
+==================
+An escaped spelling of from starts a statement after an export clause
+==================
+export {}
+fr\u006fm;
+
+---
+
+(module (export_declaration clause: (named_exports))
+  (expression_statement expression: (identifier)))
+
+==================
+A declaration keyword cannot be a prefix of an escaped identifier
+:error
+==================
+export const\u0078 = 1;
+
+---

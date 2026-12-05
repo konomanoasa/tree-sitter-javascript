@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import { test } from "node:test";
 import Parser from "tree-sitter";
 import javascript from "../bindings/node/index.js";
 import { runTreeSitter } from "../scripts/tree-sitter.js";
@@ -94,6 +94,15 @@ const cases = [
     ],
   },
   {
+    name: "Breaking and restoring a Unicode quantifier repairs the statements after the pattern",
+    initial: "x = /a{1}/u; y = 1;\nz = 2;",
+    edits: [
+      ["{1}", "{", true],
+      ["{", "{1}", false],
+      ["y = 1", "y = 3", false],
+    ],
+  },
+  {
     name: "Editing a field name changes whether the next computed method needs ASI",
     initial: "class C { x\n[key](){} }",
     edits: [
@@ -108,6 +117,35 @@ const cases = [
     edits: [
       ["n ", "n", true],
       ["n", "n/* gap */", false],
+    ],
+  },
+  {
+    name: "Editing digit groups changes radix, suffix and exponent boundaries",
+    initial: "const x = 0xCA_FE_01n;",
+    edits: [
+      ["0xCA_FE_01n", "0B10_01n", false],
+      ["10_01", "10_02", true],
+      ["10_02", "10_01", false],
+      ["0B10_01n", "10_01.25E-03", false],
+      ["25E-03", "25e03", false],
+      ["e03", "e+/*gap*/03", true],
+      ["e+/*gap*/03", "e+0_3", false],
+      ["01.25e+0_3", "01.toString()", true],
+      ["01.toString()", "01..toString()", false],
+    ],
+  },
+  {
+    name: "Code point edits switch tagged escapes between valid and invalid and repair EOF",
+    initial: `t\`\\u{10FFFF}\${x}\\u0041\``,
+    edits: [
+      ["10FFFF", "110000", false],
+      ["110000", "0001F600", false],
+      ["\\u{0001F600}", "\\u0042", false],
+      ["0042", "00Z2", false],
+      ["t`", "`", true],
+      ["00Z2", "0042", false],
+      ["0041`", "{000041", true],
+      ["{000041", "{000041}`", false],
     ],
   },
   {
@@ -126,6 +164,16 @@ const cases = [
       ["/*x*/", "/*x\ny*/", false],
       ["/*x\ny*/", " ", false],
       ["return  ", "return\n", false],
+    ],
+  },
+  {
+    name: "Moving a line break across an index switches between postfix and prefix updates",
+    initial: "function* f(){x[yield\n]++\ny;}",
+    edits: [
+      ["\n]++\n", "]\n++", false],
+      ["]\n++", "]++", true],
+      ["]++", "\n]++", true],
+      ["++y", "++\ny", false],
     ],
   },
   {

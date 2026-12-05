@@ -122,9 +122,22 @@ A complete quantifier at the start of an ordinary pattern requires an operand
 ---
 
 ==================
-A modifier dash requires at least one enabled or disabled flag
-:error
+A modifier group preserves its body when both modifier lists are empty
 ==================
 /(?-:x)/v;
 
 ---
+
+(module
+  (expression_statement
+    expression: (regex_literal
+      pattern: (regex_pattern
+        (regex_alternative
+          (regex_term
+            operand: (regex_atom
+              body: (regex_disjunction
+                (regex_alternative
+                  (regex_term
+                    operand: (regex_atom
+                      (regex_pattern_character (regex_source_character))))))))))
+      flags: (regex_flags))))

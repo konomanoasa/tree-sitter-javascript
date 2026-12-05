@@ -39,3 +39,25 @@ test("regeneration reproduces the checked-in parser, scanner tokens, headers and
 }, () => {
   run(process.execPath, ["scripts/check-generated.js"]);
 });
+
+test("node metadata requires numeric digits, expression operands and a single arrow body", () => {
+  const nodes = JSON.parse(
+    readFileSync(join(root, "src/node-types.json"), "utf8"),
+  );
+  for (const { type, field, multiple } of [
+    { type: "arrow_function", field: "body", multiple: false },
+    { type: "bigint", multiple: false },
+    { type: "computed_property_name", multiple: false },
+    { type: "number", multiple: true },
+    { type: "parenthesized_expression", multiple: false },
+    { type: "sequence_expression", multiple: true },
+  ]) {
+    const node = nodes.find((entry) => entry.named && entry.type === type);
+    const children = field ? node.fields[field] : node.children;
+    assert.deepEqual(
+      [children.required, children.multiple],
+      [true, multiple],
+      field ? `${type}.${field}` : type,
+    );
+  }
+});

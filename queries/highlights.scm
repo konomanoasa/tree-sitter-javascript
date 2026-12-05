@@ -20,22 +20,12 @@
 ] @variable.builtin
 
 [
-  (number)
-  (bigint)
-] @number
-
-[
   "'"
   "\""
   "`"
   (string_content)
   (template_content)
 ] @string
-
-[
-  (escape_sequence)
-  (invalid_escape_sequence)
-] @string.escape
 
 [
   "("
@@ -169,6 +159,12 @@
   "new"
 ] @keyword.operator
 
+(for_in_statement
+  "in" @keyword.repeat)
+
+(for_of_statement
+  "await" @keyword.repeat)
+
 (export_declaration
   "default" @keyword.import)
 
@@ -183,6 +179,61 @@
     "${"
     "}"
   ] @punctuation.special)
+
+[
+  (escape_sequence
+    !value)
+  (invalid_escape_sequence)
+  (hex4_digits)
+  (code_point)
+] @string.escape
+
+(escape_sequence
+  [
+    "\\u"
+    "{"
+    "}"
+  ] @string.escape)
+
+[
+  "0b"
+  "0B"
+  "0o"
+  "0O"
+  "0x"
+  "0X"
+  (binary_digits
+    !group)
+  (octal_digits
+    !group)
+  (decimal_digits
+    !group)
+  (hex_digits
+    !group)
+  (digit_group)
+] @number
+
+[
+  (binary_digits
+    "_" @number)
+  (octal_digits
+    "_" @number)
+  (decimal_digits
+    "_" @number)
+  (hex_digits
+    "_" @number)
+  (number
+    "." @number)
+  (exponent_part
+    [
+      "e"
+      "E"
+      "+"
+      "-"
+    ] @number)
+  (bigint
+    "n" @number)
+]
 
 [
   (formal_parameters
@@ -370,9 +421,11 @@
 (regex_identifier_part_char
   "$" @label)
 
+(regex_reg_exp_unicode_escape_sequence
+  "\\u" @string.escape)
+
 [
   "\\"
-  "\\u"
   "0"
   "c"
   "u"

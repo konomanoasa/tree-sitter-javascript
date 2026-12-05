@@ -138,7 +138,7 @@ static void test_a_template_escape_needs_a_character_after_the_backslash(void) {
   const int32_t backslash[] = {'\\'};
   const bool valid[TOKEN_COUNT] = {
     [TEMPLATE_CHARS] = true,
-    [TEMPLATE_ESCAPE] = true,
+    [SIMPLE_ESCAPE] = true,
     [INVALID_TEMPLATE_ESCAPE] = true,
   };
   ScannerState state = {0};
@@ -149,8 +149,56 @@ static void test_a_template_escape_needs_a_character_after_the_backslash(void) {
   );
 }
 
+static void test_layout_before_new_target_reads_only_the_next_character(void) {
+  const int32_t space[] =
+    {' ', '/', '*', '*', '/', ' ', 't', 'a', 'r', 'g', 'e', 't'};
+  const int32_t comment[] =
+    {'/', '*', '*', '/', ' ', 't', 'a', 'r', 'g', 'e', 't'};
+  const int32_t fraction[] = {' ', '5'};
+  const int32_t sign[] = {'/', '*', '*', '/', '+', '5'};
+  const bool valid[TOKEN_COUNT] = {
+    [WHITESPACE] = true,
+    [COMMENT] = true,
+    [DECIMAL_RUN] = true,
+  };
+  ScannerState state = {0};
+  struct MockLexer mock;
+  init_mock_lexer(&mock, space, COUNT(space));
+  assert(
+    tree_sitter_javascript_external_scanner_scan(&state, &mock.lexer, valid)
+  );
+  assert(
+    mock.lexer.result_symbol == WHITESPACE && mock.mark == 1 && mock.offset == 1
+  );
+  init_mock_lexer(&mock, comment, COUNT(comment));
+  assert(
+    tree_sitter_javascript_external_scanner_scan(&state, &mock.lexer, valid)
+  );
+  assert(
+    mock.lexer.result_symbol == COMMENT && mock.mark == 4 && mock.offset == 4
+  );
+  init_mock_lexer(&mock, fraction, COUNT(fraction));
+  assert(
+    !tree_sitter_javascript_external_scanner_scan(&state, &mock.lexer, valid)
+  );
+  init_mock_lexer(&mock, sign, COUNT(sign));
+  assert(
+    !tree_sitter_javascript_external_scanner_scan(&state, &mock.lexer, valid)
+  );
+}
+
+static void test_fixed_unicode_digits_stop_before_the_next_escape(void) {
+  const int32_t text[] = {'A', 'B', 'C', 'D', '\\', 'u', '0', '0', '4', '1'};
+  ScannerState state = {0};
+  struct MockLexer mock;
+  assert(scan_one(&state, &mock, text, COUNT(text), HEX4_DIGITS));
+  assert(mock.lexer.result_symbol == HEX4_DIGITS && mock.offset == 4);
+}
+
 int main(void) {
   test_a_template_escape_needs_a_character_after_the_backslash();
+  test_fixed_unicode_digits_stop_before_the_next_escape();
+  test_layout_before_new_target_reads_only_the_next_character();
   test_restoring_regexp_mode_preserves_lookahead_and_raw_nul();
   test_rejected_tokens_preserve_the_previous_line_break();
   return 0;

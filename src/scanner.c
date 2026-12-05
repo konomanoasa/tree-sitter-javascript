@@ -64,9 +64,7 @@ static bool read_hex_digits(TSLexer *lexer, unsigned width, uint32_t *value) {
   return true;
 }
 
-static bool read_unicode_escape(TSLexer *lexer, uint32_t *value) {
-  if (lexer->lookahead != '{') return read_hex_digits(lexer, 4, value);
-  advance(lexer);
+static bool read_code_point(TSLexer *lexer, uint32_t *value) {
   int digit = hex_value(lexer->lookahead);
   if (digit < 0) return false;
   *value = 0;
@@ -75,7 +73,13 @@ static bool read_unicode_escape(TSLexer *lexer, uint32_t *value) {
     advance(lexer);
     digit = hex_value(lexer->lookahead);
   } while (digit >= 0);
-  if (*value > 0x10ffff || lexer->lookahead != '}') return false;
+  return *value <= 0x10ffff && lexer->lookahead == '}';
+}
+
+static bool read_unicode_escape(TSLexer *lexer, uint32_t *value) {
+  if (lexer->lookahead != '{') return read_hex_digits(lexer, 4, value);
+  advance(lexer);
+  if (!read_code_point(lexer, value)) return false;
   advance(lexer);
   return true;
 }
@@ -84,7 +88,6 @@ static bool string_escape_tail(TSLexer *lexer) {
   int32_t c = lexer->lookahead;
   advance(lexer);
   uint32_t value;
-  if (c == 'u') return read_unicode_escape(lexer, &value);
   if (c == 'x') return read_hex_digits(lexer, 2, &value);
   if (c == '\r' && lexer->lookahead == '\n') advance(lexer);
   if (c == '0' && is_ascii_digit(lexer->lookahead)) {
@@ -172,12 +175,21 @@ static bool emit(TSLexer *lexer, const bool *valid, enum Token token) {
   return true;
 }
 
-static bool scan_escape(TSLexer *lexer, const bool *valid, enum Token token) {
+static bool scan_escape(TSLexer *lexer, const bool *valid) {
   advance(lexer);
   if (lexer->eof(lexer)) return false;
-  if (string_escape_tail(lexer)) return emit(lexer, valid, token);
-  return token == TEMPLATE_ESCAPE &&
-    emit(lexer, valid, INVALID_TEMPLATE_ESCAPE);
+  if (lexer->lookahead == 'u') {
+    advance(lexer);
+    // A tagged template needs the invalid escape's range before emitting its prefix.
+    lexer->mark_end(lexer);
+    uint32_t value;
+    if (!valid[INVALID_TEMPLATE_ESCAPE] || read_unicode_escape(lexer, &value))
+      return emit(lexer, valid, STRING_UNICODE_START);
+    lexer->mark_end(lexer);
+  } else if (string_escape_tail(lexer)) {
+    return emit(lexer, valid, SIMPLE_ESCAPE);
+  }
+  return emit(lexer, valid, INVALID_TEMPLATE_ESCAPE);
 }
 
 static bool expects_class_set_token(const bool *valid) {
@@ -215,36 +227,83 @@ static bool expects_escaped_character(const bool *valid) {
     valid[NAMED_REFERENCE_START];
 }
 
-static bool
-scan_digits(const RegexpState *scanner, TSLexer *lexer, const bool *valid) {
-  const bool unicode = scanner->mode != REGEXP_ORDINARY;
-  const int32_t first = lexer->lookahead;
-  const unsigned octal_limit = first <= '3' ? 3 : 2;
-  uint64_t decimal = 0;
-  bool octal = true;
-  unsigned octal_length = 0;
-  unsigned count = 0;
-  do {
-    int32_t c = lexer->lookahead;
-    if (decimal <= UINT32_MAX) decimal = decimal * 10 + (uint64_t)(c - '0');
-    octal = octal && is_octal_digit(c);
-    if (octal && octal_length < octal_limit) octal_length++;
-    advance(lexer);
-    if (++count == 1) lexer->mark_end(lexer);
-  } while (is_ascii_digit(lexer->lookahead));
-  if (
-    first != '0' &&
-    (unicode || decimal <= scanner->capture_count) &&
-    valid[DECIMAL_START]
+static bool expects_pattern(const bool *valid) {
+  return valid[RX_NUL] ||
+    valid[RX_CLOSE] ||
+    valid[RX_CLOSE_WITH_FLAGS] ||
+    valid[UNICODE_PAIR_SEPARATOR] ||
+    valid[LITERAL_BACKSLASH] ||
+    valid[CLASS_LITERAL_BACKSLASH] ||
+    valid[QUANTIFIER_OPEN] ||
+    valid[LITERAL_OPEN_BRACE] ||
+    expects_class_set_token(valid) ||
+    expects_digit_escape(valid) ||
+    expects_unicode_escape(valid) ||
+    expects_escaped_character(valid);
+}
+
+// Without a pattern token, only layout and shared punctuation fit a pattern.
+static bool expects_javascript(const bool *valid) {
+  static const enum Token shared[] = {
+    WHITESPACE,
+    COMMENT,
+    END_LINE_BREAK,
+    CALL,
+    ASSIGN,
+    COMMA,
+    BRACKET,
+    BRACE,
+    STAR,
+    DIVIDE,
+  };
+  bool tokens[TOKEN_COUNT];
+  memcpy(tokens, valid, sizeof tokens);
+  for (unsigned i = 0; i < sizeof shared / sizeof *shared; ++i)
+    tokens[shared[i]] = false;
+  return memchr(tokens, true, sizeof tokens) != NULL;
+}
+
+static unsigned read_decimal_digit(TSLexer *lexer) {
+  unsigned digit = (unsigned)(lexer->lookahead - '0');
+  advance(lexer);
+  return digit;
+}
+
+static bool scan_digit_escape(
+  const RegexpState *scanner,
+  TSLexer *lexer,
+  const bool *valid
+) {
+  unsigned first = read_decimal_digit(lexer);
+  lexer->mark_end(lexer);
+  if (first == 0 && !is_ascii_digit(lexer->lookahead))
+    return emit(lexer, valid, NULL_ZERO);
+  if (scanner->mode != REGEXP_ORDINARY)
+    return first != 0 && emit(lexer, valid, DECIMAL_START);
+
+  uint64_t decimal = first;
+  unsigned octal_length = first <= 7 ? 1 : 0;
+  unsigned octal_limit = first <= 3 ? 3 : 2;
+  while (
+    octal_length &&
+    octal_length < octal_limit &&
+    is_octal_digit(lexer->lookahead)
   ) {
-    return emit(lexer, valid, DECIMAL_START);
+    decimal = decimal * 10 + read_decimal_digit(lexer);
+    octal_length++;
   }
-  if (first == '0' && count == 1) return emit(lexer, valid, NULL_ZERO);
-  if (unicode) return false;
+  if (first != 0 && valid[DECIMAL_START]) {
+    while (
+      decimal <= scanner->capture_count && is_ascii_digit(lexer->lookahead)
+    )
+      decimal = decimal * 10 + read_decimal_digit(lexer);
+    if (decimal <= scanner->capture_count)
+      return emit(lexer, valid, DECIMAL_START);
+  }
   if (octal_length == 0) return emit(lexer, valid, IDENTITY_SOURCE);
   enum Token token = octal_length == 3 ? OCTAL_ZERO_THREE
-    : octal_length == 2 ? (first <= '3' ? OCTAL_ZERO_TWO : OCTAL_FOUR_TWO)
-    : first == '0'      ? OCTAL_ZERO
+    : octal_length == 2 ? (first <= 3 ? OCTAL_ZERO_TWO : OCTAL_FOUR_TWO)
+    : first == 0        ? OCTAL_ZERO
                         : OCTAL_NONZERO;
   return emit(lexer, valid, token);
 }
@@ -398,7 +457,7 @@ scan_regexp(RegexpState *scanner, TSLexer *lexer, const bool *valid) {
   if (c == '{' && (valid[QUANTIFIER_OPEN] || valid[LITERAL_OPEN_BRACE]))
     return scan_brace(lexer, valid);
   if (is_ascii_digit(c) && expects_digit_escape(valid))
-    return scan_digits(scanner, lexer, valid);
+    return scan_digit_escape(scanner, lexer, valid);
   if (c == 'u' && expects_unicode_escape(valid))
     return scan_unicode_escape(lexer, valid);
   return expects_escaped_character(valid) &&
@@ -457,21 +516,18 @@ static bool open_regexp(RegexpState *state, TSLexer *lexer, const bool *valid) {
     }
     advance(lexer);
   }
-  unsigned symbol = next.mode == REGEXP_V ? RX_OPEN_V
-    : next.mode == REGEXP_U               ? RX_OPEN_U
-                                          : RX_OPEN_ORDINARY;
-  if (!valid[symbol]) return false;
-  lexer->result_symbol = (TSSymbol)symbol;
+  enum Token symbol = next.mode == REGEXP_V ? RX_OPEN_V
+    : next.mode == REGEXP_U                 ? RX_OPEN_U
+                                            : RX_OPEN_ORDINARY;
+  if (!emit(lexer, valid, symbol)) return false;
   *state = next;
   return true;
 }
 
 static bool string_token(TSLexer *lexer, const bool *valid) {
-  if (lexer->lookahead == '\\')
-    return scan_escape(lexer, valid, ESCAPE_SEQUENCE);
   enum Token token = valid[SINGLE_STRING] ? SINGLE_STRING : DOUBLE_STRING;
   if (!valid[token]) return false;
-  int32_t quote = valid[SINGLE_STRING] ? '\'' : '"';
+  int32_t quote = token == SINGLE_STRING ? '\'' : '"';
   bool content = false;
   while (
     !lexer->eof(lexer) &&
@@ -487,9 +543,7 @@ static bool string_token(TSLexer *lexer, const bool *valid) {
   return content;
 }
 
-static bool template_token(TSLexer *lexer, const bool *valid) {
-  if (lexer->lookahead == '\\')
-    return scan_escape(lexer, valid, TEMPLATE_ESCAPE);
+static bool template_token(TSLexer *lexer) {
   bool content = false;
   while (
     !lexer->eof(lexer) && lexer->lookahead != '`' && lexer->lookahead != '\\'
@@ -602,12 +656,13 @@ static bool expression_word(const char *word) {
 }
 
 static bool next_word(TSLexer *lexer, const char *expected, bool same_line) {
-  char word[16];
-  bool escaped;
-  return skip_layout(lexer, same_line) &&
-    read_identifier(lexer, word, &escaped) &&
-    !escaped &&
-    strcmp(word, expected) == 0;
+  if (!skip_layout(lexer, same_line)) return false;
+  for (; *expected; expected++) {
+    if (lexer->lookahead != *expected) return false;
+    advance(lexer);
+  }
+  return lexer->lookahead != '\\' &&
+    !identifier_kind((uint32_t)lexer->lookahead);
 }
 
 static bool continuation(
@@ -696,6 +751,33 @@ read_punctuation(TSLexer *lexer, char text[16], bool check_continuation) {
     text[1] = '\0';
 }
 
+static bool scan_digit_run(TSLexer *lexer, enum Token token, int radix) {
+  int digit = hex_value(lexer->lookahead);
+  if (digit < 0 || digit >= radix) return false;
+  do {
+    advance(lexer);
+    digit = hex_value(lexer->lookahead);
+  } while (digit >= 0 && digit < radix);
+  lexer->mark_end(lexer);
+  lexer->result_symbol = token;
+  return true;
+}
+
+static bool numeric_marker(TSLexer *lexer, enum Token token) {
+  advance(lexer);
+  lexer->mark_end(lexer);
+  lexer->result_symbol = token;
+  return true;
+}
+
+// Layout cannot precede a required run of digits, but `new .` shares its state
+// with the fraction of `new .5`, so layout there may still lead to `target`.
+// Each layout token checks only the next character, keeping a long run linear.
+static bool allows_layout(TSLexer *lexer, const bool *valid) {
+  int32_t c = lexer->lookahead;
+  return !valid[DECIMAL_RUN] || c == 't' || c == '/' || whitespace(c);
+}
+
 static bool
 scan_boundary(ScannerState *state, TSLexer *lexer, const bool *valid) {
   if (valid[MODULE_START]) {
@@ -711,15 +793,27 @@ scan_boundary(ScannerState *state, TSLexer *lexer, const bool *valid) {
     }
     return true;
   }
-  if (valid[WORD_BOUNDARY]) {
-    int32_t next = lexer->lookahead;
-    lexer->result_symbol = WORD_BOUNDARY;
-    lexer->mark_end(lexer);
-    return next != '\\' &&
-      identifier_kind((uint32_t)next) != 2 &&
-      !is_ascii_digit(next);
-  }
+  if (valid[HEX_RUN]) return scan_digit_run(lexer, HEX_RUN, 16);
+  if (valid[OCTAL_RUN]) return scan_digit_run(lexer, OCTAL_RUN, 8);
+  if (valid[BINARY_RUN]) return scan_digit_run(lexer, BINARY_RUN, 2);
   int32_t first = lexer->lookahead;
+  if (valid[DECIMAL_RUN] && is_ascii_digit(first))
+    return scan_digit_run(lexer, DECIMAL_RUN, 10);
+  if (valid[NUMERIC_SEPARATOR] && first == '_')
+    return numeric_marker(lexer, NUMERIC_SEPARATOR);
+  if (valid[EXPONENT_LOWER] && first == 'e')
+    return numeric_marker(lexer, EXPONENT_LOWER);
+  if (valid[EXPONENT_UPPER] && first == 'E')
+    return numeric_marker(lexer, EXPONENT_UPPER);
+  if (valid[WORD_BOUNDARY] || valid[DECIMAL_INTEGER_END]) {
+    lexer->result_symbol =
+      valid[DECIMAL_INTEGER_END] ? DECIMAL_INTEGER_END : WORD_BOUNDARY;
+    lexer->mark_end(lexer);
+    return !(valid[DECIMAL_INTEGER_END] && first == '.') &&
+      first != '\\' &&
+      identifier_kind((uint32_t)first) != 2 &&
+      !is_ascii_digit(first);
+  }
   bool eof = lexer->eof(lexer);
   if (whitespace(first)) {
     do {
@@ -727,7 +821,7 @@ scan_boundary(ScannerState *state, TSLexer *lexer, const bool *valid) {
       advance(lexer);
     } while (whitespace(lexer->lookahead));
     lexer->mark_end(lexer);
-    return emit(lexer, valid, WHITESPACE);
+    return allows_layout(lexer, valid) && emit(lexer, valid, WHITESPACE);
   }
   lexer->mark_end(lexer);
   char text[16] = {0};
@@ -739,8 +833,7 @@ scan_boundary(ScannerState *state, TSLexer *lexer, const bool *valid) {
       if (!valid[COMMENT] || !comment_tail(lexer, &state->after_line_break))
         return false;
       lexer->mark_end(lexer);
-      lexer->result_symbol = COMMENT;
-      return true;
+      return allows_layout(lexer, valid) && emit(lexer, valid, COMMENT);
     }
     text[0] = '/';
   } else if (word) {
@@ -750,8 +843,7 @@ scan_boundary(ScannerState *state, TSLexer *lexer, const bool *valid) {
       advance(lexer);
       if (!read_identifier(lexer, text, &escaped)) return false;
       lexer->mark_end(lexer);
-      lexer->result_symbol = PRIVATE_IDENTIFIER;
-      return true;
+      return emit(lexer, valid, PRIVATE_IDENTIFIER);
     }
     read_punctuation(lexer, text, state->after_line_break && valid[ASI]);
   }
@@ -759,10 +851,7 @@ scan_boundary(ScannerState *state, TSLexer *lexer, const bool *valid) {
   bool newline = state->after_line_break;
   bool postfix = strcmp(text, "++") == 0 || strcmp(text, "--") == 0;
   bool arrow = strcmp(text, "=>") == 0;
-  if (valid[DO_SEMICOLON] && first != ';') {
-    lexer->result_symbol = DO_SEMICOLON;
-    return true;
-  }
+  if (first != ';' && emit(lexer, valid, DO_SEMICOLON)) return true;
   if (
     valid[ASI] &&
     first != ';' &&
@@ -773,30 +862,21 @@ scan_boundary(ScannerState *state, TSLexer *lexer, const bool *valid) {
     lexer->result_symbol = ASI;
     return true;
   }
-  if (valid[RESTRICTED_OPERAND]) {
-    if (newline) return false;
+  bool restricted_operand = valid[RESTRICTED_OPERAND] &&
+    !eof &&
+    (word || is_ascii_digit(first) || is_one_of("([{#!~*/+-'\"`.", first));
+  if (newline) {
     if (
-      !eof &&
-      (word || is_ascii_digit(first) || is_one_of("([{#!~*/+-'\"`.", first))
-    ) {
-      lexer->result_symbol = RESTRICTED_OPERAND;
-      return true;
-    }
+      restricted_operand ||
+      arrow ||
+      (postfix && (valid[POSTFIX_INCREMENT] || valid[POSTFIX_DECREMENT]))
+    )
+      return false;
+    if (emit(lexer, valid, END_LINE_BREAK)) return true;
+  } else if (restricted_operand) {
+    return emit(lexer, valid, RESTRICTED_OPERAND);
   }
-  if (
-    newline &&
-    (arrow ||
-      (postfix && (valid[POSTFIX_INCREMENT] || valid[POSTFIX_DECREMENT])))
-  )
-    return false;
-  if (newline && valid[END_LINE_BREAK]) {
-    lexer->result_symbol = END_LINE_BREAK;
-    return true;
-  }
-  if (valid[CONCISE_START] && first != '{' && !eof) {
-    lexer->result_symbol = CONCISE_START;
-    return true;
-  }
+  if (first != '{' && !eof && emit(lexer, valid, CONCISE_START)) return true;
 
   bool async = word && !escaped && strcmp(text, "async") == 0;
   if (valid[FOR_OF_START] || valid[FOR_ASYNC_OF_START]) {
@@ -830,56 +910,50 @@ scan_boundary(ScannerState *state, TSLexer *lexer, const bool *valid) {
       starts = skip_layout(lexer, false) &&
         (lexer->lookahead == '(' || lexer->lookahead == '.');
     }
-    if (starts) {
-      lexer->result_symbol = EXPRESSION_START;
-      return true;
-    }
+    if (starts) return emit(lexer, valid, EXPRESSION_START);
   }
   if (async && valid[ASYNC_MODIFIER]) {
     lexer->mark_end(lexer);
-    if (!skip_layout(lexer, true)) return false;
-    lexer->result_symbol = ASYNC_MODIFIER;
-    return true;
-  }
-  if (word && escaped) {
-    lexer->result_symbol = reserved_word(text) ? ESCAPED_RESERVED_IDENTIFIER
-      : (!strcmp(text, "eval") || !strcmp(text, "arguments"))
-      ? ESCAPED_STRICT_NAME
-      : ESCAPED_IDENTIFIER;
-    lexer->mark_end(lexer);
-    return valid[lexer->result_symbol];
+    return skip_layout(lexer, true) && emit(lexer, valid, ASYNC_MODIFIER);
   }
   if (first == '/') return open_regexp(&state->regexp, lexer, valid);
-  if (strcmp(text, "?.") == 0 && valid[OPTIONAL_CHAIN_OPERATOR]) {
-    lexer->mark_end(lexer);
-    lexer->result_symbol = OPTIONAL_CHAIN_OPERATOR;
-    return true;
+  lexer->mark_end(lexer);
+  if (escaped) {
+    if (reserved_word(text))
+      return emit(lexer, valid, ESCAPED_RESERVED_IDENTIFIER);
+    if (!strcmp(text, "eval") || !strcmp(text, "arguments"))
+      return emit(lexer, valid, ESCAPED_STRICT_NAME);
+    return emit(lexer, valid, ESCAPED_IDENTIFIER);
   }
-  if (arrow && valid[ARROW]) {
-    lexer->mark_end(lexer);
-    lexer->result_symbol = ARROW;
-    return true;
-  }
-  if ((first == '+' || first == '-') && text[1] == 0) {
-    lexer->result_symbol = first == '+' ? PLUS : MINUS;
-    lexer->mark_end(lexer);
-    return valid[lexer->result_symbol];
-  }
-  if (postfix) {
-    lexer->result_symbol = first == '+' ? POSTFIX_INCREMENT : POSTFIX_DECREMENT;
-    lexer->mark_end(lexer);
-    return valid[lexer->result_symbol];
-  }
+  if (!strcmp(text, "?.")) return emit(lexer, valid, OPTIONAL_CHAIN_OPERATOR);
+  if (arrow) return emit(lexer, valid, ARROW);
+  bool plus = first == '+';
+  if (postfix)
+    return emit(lexer, valid, plus ? POSTFIX_INCREMENT : POSTFIX_DECREMENT);
+  if ((plus || first == '-') && text[1] == 0)
+    return emit(lexer, valid, plus ? PLUS : MINUS);
   return false;
 }
 
 static bool
 scan_javascript(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
   if (valid[ERROR_SENTINEL]) return false;
-  if (scanner->regexp.mode != JAVASCRIPT)
-    return scan_regexp(&scanner->regexp, lexer, valid);
-  if (valid[TEMPLATE_CHARS]) return template_token(lexer, valid);
-  if (valid[ESCAPE_SEQUENCE]) return string_token(lexer, valid);
+  if (scanner->regexp.mode != JAVASCRIPT) {
+    if (expects_pattern(valid))
+      return scan_regexp(&scanner->regexp, lexer, valid);
+    // Error recovery can leave a pattern before its closing slash.
+    if (!expects_javascript(valid)) return false;
+    scanner->regexp = (RegexpState){0};
+  }
+  if (valid[SIMPLE_ESCAPE] && lexer->lookahead == '\\')
+    return scan_escape(lexer, valid);
+  if (valid[TEMPLATE_CHARS]) return template_token(lexer);
+  if (valid[SIMPLE_ESCAPE]) return string_token(lexer, valid);
+  uint32_t value;
+  if (valid[HEX4_DIGITS])
+    return read_hex_digits(lexer, 4, &value) && emit(lexer, valid, HEX4_DIGITS);
+  if (valid[CODE_POINT])
+    return read_code_point(lexer, &value) && emit(lexer, valid, CODE_POINT);
   bool matched = scan_boundary(scanner, lexer, valid);
   if (lexer->lookahead >= 0x80) advance(lexer);
   return matched;

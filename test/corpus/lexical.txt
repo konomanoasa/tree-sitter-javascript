@@ -7,7 +7,7 @@ Unicode names and decimal BigInts are distinct expression operands
 
 (module
   (expression_statement expression: (identifier))
-  (expression_statement expression: (bigint)))
+  (expression_statement expression: (bigint (decimal_digits group: (digit_group) group: (digit_group)))))
 
 ==================
 Consecutive numeric separators are invalid
@@ -25,6 +25,25 @@ Identifier escapes retain their source spelling
 ---
 
 (module (expression_statement expression: (identifier)))
+
+==================
+Unicode 18 U+0558 starts an identifier and U+05C8 continues it in literal and escaped form
+==================
+՘׈; \u0558\u05C8;
+
+---
+
+(module
+  (expression_statement expression: (identifier))
+  (expression_statement expression: (identifier)))
+
+==================
+Unicode 18 continuation character U+05C8 cannot start an escaped identifier
+:error
+==================
+\u05C8;
+
+---
 
 ==================
 An escape cannot start an identifier with a digit
@@ -74,15 +93,29 @@ BOM whitespace and string content retain separate ranges
   (expression_statement expression: (string (string_content))))
 
 ==================
-String escapes separate the surrounding content
+Fixed and braced Unicode escapes expose their original delimiters and digits
+:cst
 ==================
-"a\u{1f642}b";
+"a\u0041\u{0001f642}b";
 
 ---
 
-(module
-  (expression_statement
-    expression: (string (string_content) (escape_sequence) (string_content))))
+0:0  - 1:0    module
+0:0  - 0:23     expression_statement
+0:0  - 0:22       expression: string
+0:0  - 0:1          "\""
+0:1  - 0:2          string_content `a`
+0:2  - 0:8          escape_sequence
+0:2  - 0:4            "\\u"
+0:4  - 0:8            value: hex4_digits `0041`
+0:8  - 0:20         escape_sequence
+0:8  - 0:10           "\\u"
+0:10 - 0:11           "{"
+0:11 - 0:19           value: code_point `0001f642`
+0:19 - 0:20           "}"
+0:20 - 0:21         string_content `b`
+0:21 - 0:22         "\""
+0:22 - 0:23       ";"
 
 ==================
 Out of range code point in a string
@@ -109,7 +142,7 @@ b */ null;
 ---
 
 (module
-  (expression_statement expression: (number))
+  (expression_statement expression: (number (decimal_digits) (decimal_digits) (exponent_part (decimal_digits))))
   (comment)
   (expression_statement expression: (null)))
 
@@ -119,12 +152,18 @@ A leading BOM preserves the original byte ranges
 ==================
 ﻿π; 1_000n;
 ---
+
 0:3  - 0:15   module
 0:3  - 0:6      expression_statement
 0:3  - 0:5        expression: identifier `π`
 0:5  - 0:6        ";"
 0:8  - 0:15     expression_statement
-0:8  - 0:14       expression: bigint `1_000n`
+0:8  - 0:14       expression: bigint
+0:8  - 0:13         decimal_digits
+0:8  - 0:9            group: digit_group `1`
+0:9  - 0:10           "_"
+0:10 - 0:13           group: digit_group `000`
+0:13 - 0:14         "n"
 0:14 - 0:15       ";"
 
 ==================
@@ -146,7 +185,7 @@ A decimal and a word operator can meet across a block comment
 
 (module
   (expression_statement
-    expression: (binary_expression left: (number) (comment) right: (identifier))))
+    expression: (binary_expression left: (number (decimal_digits)) (comment) right: (identifier))))
 
 ==================
 One- and two-character Unicode identifiers start statements after a restricted return
@@ -163,3 +202,133 @@ function f() { return
       (return_statement)
       (expression_statement expression: (identifier))
       (expression_statement expression: (identifier)))))
+
+==================
+Radix, digit groups, decimal points, exponent signs and the BigInt suffix own distinct ranges
+:cst
+==================
+0XCA_FE_01n; 1.25E-3; .4e+5;
+---
+
+0:0  - 0:28   module
+0:0  - 0:12     expression_statement
+0:0  - 0:11       expression: bigint
+0:0  - 0:2          "0X"
+0:2  - 0:10         hex_digits
+0:2  - 0:4            group: digit_group `CA`
+0:4  - 0:5            "_"
+0:5  - 0:7            group: digit_group `FE`
+0:7  - 0:8            "_"
+0:8  - 0:10           group: digit_group `01`
+0:10 - 0:11         "n"
+0:11 - 0:12       ";"
+0:13 - 0:21     expression_statement
+0:13 - 0:20       expression: number
+0:13 - 0:14         decimal_digits `1`
+0:14 - 0:15         "."
+0:15 - 0:17         decimal_digits `25`
+0:17 - 0:20         exponent_part
+0:17 - 0:18           "E"
+0:18 - 0:19           "-"
+0:19 - 0:20           decimal_digits `3`
+0:20 - 0:21       ";"
+0:22 - 0:28     expression_statement
+0:22 - 0:27       expression: number
+0:22 - 0:23         "."
+0:23 - 0:24         decimal_digits `4`
+0:24 - 0:27         exponent_part
+0:24 - 0:25           "e"
+0:25 - 0:26           "+"
+0:26 - 0:27           decimal_digits `5`
+0:27 - 0:28       ";"
+
+==================
+Binary and octal digits retain their radix across separators and suffixes
+==================
+[0b00_01, 0B1n, 0o06_70n, 0O7, 0xFE, 0e03, 1.e2, 1..x, 1 .x];
+
+---
+
+(module
+  (expression_statement
+    expression: (array
+      (number
+        (binary_digits
+          group: (digit_group)
+          group: (digit_group)))
+      (bigint
+        (binary_digits))
+      (bigint
+        (octal_digits
+          group: (digit_group)
+          group: (digit_group)))
+      (number
+        (octal_digits))
+      (number
+        (hex_digits))
+      (number
+        (decimal_digits)
+        (exponent_part
+          (decimal_digits)))
+      (number
+        (decimal_digits)
+        (exponent_part
+          (decimal_digits)))
+      (member_expression
+        object: (number
+          (decimal_digits))
+        property: (identifier))
+      (member_expression
+        object: (number
+          (decimal_digits))
+        property: (identifier)))))
+
+==================
+A radix prefix at EOF requires a digit
+:error
+==================
+0x
+---
+
+==================
+A radix prefix cannot cross a comment to reach its first digit
+:error
+==================
+0b/*gap*/1;
+---
+
+==================
+A decimal integer cannot start a digit group after a leading zero
+:error
+==================
+0_1;
+---
+
+==================
+A fractional literal cannot take a BigInt suffix
+:error
+==================
+1.0n;
+---
+
+==================
+A digit group cannot cross a line break after a separator
+:error
+==================
+[1_
+2];
+---
+
+==================
+A signed exponent at EOF requires a digit
+:error
+==================
+1E-
+---
+
+==================
+A braced Unicode escape above the maximum code point is invalid in a string
+:error
+==================
+"\u{110000}";
+---

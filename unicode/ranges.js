@@ -8,9 +8,9 @@ export function characterClass(ranges) {
   return `[${body.join("")}]`;
 }
 
-export function withCharacters(ranges, characters) {
+export function withCharacters(ranges, { add }) {
   const result = [...ranges];
-  for (const character of characters) {
+  for (const character of add) {
     const point = character.codePointAt(0);
     if (!result.some(([first, last]) => first <= point && point <= last)) {
       result.push([point, point]);

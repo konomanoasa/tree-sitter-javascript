@@ -106,8 +106,8 @@ a?.3:0;
   (expression_statement
     expression: (conditional_expression
       condition: (identifier)
-      consequence: (number)
-      alternative: (number))))
+      consequence: (number (decimal_digits))
+      alternative: (number (decimal_digits)))))
 
 ==================
 An object assignment rest property requires a simple target
@@ -147,7 +147,7 @@ Whitespace separates binary plus from a prefix increment
 (module
   (expression_statement
     expression: (binary_expression
-      left: (number)
+      left: (number (decimal_digits))
       right: (update_expression argument: (identifier)))))
 
 ==================
@@ -181,7 +181,7 @@ class C { #p; has(obj) { return ready === #p in obj >> 1; } }
               left: (identifier)
               right: (binary_expression
                 left: (private_identifier)
-                right: (binary_expression left: (identifier) right: (number))))))))))
+                right: (binary_expression left: (identifier) right: (number (decimal_digits)))))))))))
 
 ==================
 A question mark before a decimal fraction continues a conditional after an update
@@ -194,7 +194,7 @@ x++
 (module
   (expression_statement expression: (conditional_expression
     condition: (update_expression argument: (identifier))
-    consequence: (number)
+    consequence: (number (decimal_digits))
     alternative: (identifier))))
 
 ==================
@@ -225,5 +225,46 @@ A word operator cannot be a prefix of an escaped identifier
 :error
 ==================
 value instanceof\u{54};
+
+---
+
+==================
+Layout can separate new.target where new also constructs a leading-dot fraction
+==================
+function f() {
+  new . /* gap */
+  target;
+  new .5;
+}
+
+---
+
+(module
+  (function_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement expression: (meta_property (comment)))
+      (expression_statement
+        expression: (new_expression constructor: (number (decimal_digits)))))))
+
+==================
+A line break inside new.target does not permit ASI after target
+:error
+==================
+function f() {
+  new .
+  target x;
+}
+
+---
+
+==================
+Layout after new and a dot cannot precede fraction digits
+:error
+==================
+function f() {
+  new . 5;
+}
 
 ---

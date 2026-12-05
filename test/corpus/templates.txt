@@ -60,3 +60,30 @@ t`\09\u{110000ff}`;
 0:16 - 0:17           template_content `}`
 0:17 - 0:18           "\`"
 0:18 - 0:19       ";"
+
+==================
+Unicode escapes next to substitutions keep the escape braces inside the template text
+==================
+`\u{10FFFF}${x}\uD800`; t`\u{0000}\u{}${y}`;
+
+---
+
+(module
+  (expression_statement
+    expression: (template_string
+      (escape_sequence
+        value: (code_point))
+      (template_substitution
+        expression: (identifier))
+      (escape_sequence
+        value: (hex4_digits))))
+  (expression_statement
+    expression: (tagged_template
+      tag: (identifier)
+      template: (template_string
+        (escape_sequence
+          value: (code_point))
+        (invalid_escape_sequence)
+        (template_content)
+        (template_substitution
+          expression: (identifier))))))

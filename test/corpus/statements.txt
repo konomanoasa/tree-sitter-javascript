@@ -153,7 +153,7 @@ const {x: y = 1} = input;
       name: (object_pattern
         (pair_pattern
           name: (identifier)
-          value: (assignment_pattern left: (identifier) right: (number))))
+          value: (assignment_pattern left: (identifier) right: (number (decimal_digits)))))
       value: (identifier))))
 
 ==================
@@ -282,7 +282,7 @@ A shorthand default belongs to the destructuring assignment
     expression: (parenthesized_expression
       (assignment_expression
         left: (assignment_object_pattern
-          (shorthand_assignment_pattern left: (identifier) right: (number)))
+          (shorthand_assignment_pattern left: (identifier) right: (number (decimal_digits))))
         right: (identifier)))))
 
 ==================
@@ -355,7 +355,7 @@ switch (x) { case 0: break; default: debugger; }
 (module
   (switch_statement
     value: (identifier)
-    (switch_case value: (number) (break_statement))
+    (switch_case value: (number (decimal_digits)) (break_statement))
     (switch_default (debugger_statement))))
 
 ==================
@@ -443,6 +443,30 @@ function* f(){yield
     body: (statement_block
       (expression_statement expression: (sequence_expression
         (yield_expression) (identifier))))))
+
+==================
+A line break after yield inside an index preserves the following postfix update
+==================
+function* f() {
+  x[yield
+  ]++;
+  x[yield /*
+  */]--
+  y;
+}
+
+---
+
+(module
+  (generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement expression: (update_expression
+        argument: (member_expression object: (identifier) property: (yield_expression))))
+      (expression_statement expression: (update_expression
+        argument: (member_expression object: (identifier) property: (yield_expression) (comment))))
+      (expression_statement expression: (identifier)))))
 
 ==================
 An unbraced if body cannot start with async function on the same line

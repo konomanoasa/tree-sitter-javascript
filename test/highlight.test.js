@@ -9,7 +9,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import { test } from "node:test";
+import Parser from "tree-sitter";
+import javascript from "../bindings/node/index.js";
 import { root, runTreeSitter } from "../scripts/tree-sitter.js";
 
 function decodeEntities(text) {
@@ -51,6 +53,31 @@ function renderedCaptures(html, source) {
   return captures;
 }
 
+test("Number and string escape captures cover the individual source leaves", () => {
+  const parser = new Parser();
+  parser.setLanguage(javascript);
+  const root = parser.parse(
+    String.raw`0xCA_FEn; 1.25E-3; "\u{1F600}\u0041\n";`,
+  ).rootNode;
+  const captures = new Parser.Query(
+    javascript,
+    javascript.HIGHLIGHTS_QUERY,
+  ).captures(root);
+  for (const [name, expected] of [
+    ["number", ["0x", "CA", "_", "FE", "n", "1", ".", "25", "E", "-", "3"]],
+    ["string.escape", ["\\u", "{", "1F600", "}", "\\u", "0041", "\\n"]],
+  ]) {
+    const nodes = captures
+      .filter((capture) => capture.name === name)
+      .map((capture) => capture.node);
+    assert.deepEqual(
+      nodes.map((node) => node.text),
+      expected,
+    );
+    assert.ok(nodes.every((node) => node.childCount === 0));
+  }
+});
+
 test("The CLI highlights module aliases, JavaScript expressions and embedded patterns by leaf", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "javascript-highlight-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -77,6 +104,35 @@ test("The CLI highlights module aliases, JavaScript expressions and embedded pat
   const sourcePath = join(directory, "module.mjs");
   const cases = [
     [
+      ["for", "keyword.repeat"],
+      ["(", "punctuation.bracket"],
+      ["k", "variable"],
+      [" "],
+      ["in", "keyword.repeat"],
+      [" "],
+      ["a", "variable"],
+      [" "],
+      ["in", "keyword.operator"],
+      [" "],
+      ["b", "variable"],
+      [")", "punctuation.bracket"],
+      [";", "punctuation.delimiter"],
+      [" "],
+      ["for", "keyword.repeat"],
+      [" "],
+      ["await", "keyword.repeat"],
+      ["(", "punctuation.bracket"],
+      ["x", "variable"],
+      [" "],
+      ["of", "keyword.repeat"],
+      [" "],
+      ["await", "keyword.coroutine"],
+      [" "],
+      ["xs", "variable"],
+      [")", "punctuation.bracket"],
+      [";", "punctuation.delimiter"],
+    ],
+    [
       ["export", "keyword.import"],
       [" "],
       ["*", "operator"],
@@ -92,6 +148,27 @@ test("The CLI highlights module aliases, JavaScript expressions and embedded pat
       ["from", "keyword.import"],
       [" "],
       ['"m"', "string"],
+      [";", "punctuation.delimiter"],
+    ],
+    [
+      ["0XCA_FE_01n", "number"],
+      ["-", "operator"],
+      ["1.25E-0_3", "number"],
+      [";", "punctuation.delimiter"],
+      [" "],
+      ["1.", "number"],
+      [".", "punctuation.delimiter"],
+      ["x", "property"],
+      [";", "punctuation.delimiter"],
+    ],
+    [
+      ["`", "string"],
+      ["\\u{1F600}", "string.escape"],
+      ["${", "punctuation.special"],
+      [".5e+1", "number"],
+      ["}", "punctuation.special"],
+      ["\\u0041", "string.escape"],
+      ["`", "string"],
       [";", "punctuation.delimiter"],
     ],
     [

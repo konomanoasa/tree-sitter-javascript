@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { generateParsers, root } from "./tree-sitter.js";
+import { generateParsers, grammars, root } from "./tree-sitter.js";
 
 const generatedPaths = [
   "grammar.json",
@@ -107,7 +107,7 @@ function parseTableStorageBytes(parser, metrics, path) {
   );
 }
 
-function reportParserMetrics(generatedRoot) {
+function reportParserMetrics(name, generatedRoot) {
   const parserPath = join(generatedRoot, "src", "parser.c");
   const displayPath = relative(generatedRoot, parserPath);
   const parser = readFileSync(parserPath, "utf8");
@@ -130,33 +130,41 @@ function reportParserMetrics(generatedRoot) {
     displayPath,
   );
 
-  console.log("javascript:");
+  console.log(`${name}:`);
   console.log("Metric                           Actual");
   for (const [name, value] of Object.entries(metrics)) {
     console.log(`${name.padEnd(28)} ${String(value).padStart(12)}`);
   }
+  return metrics.LANGUAGE_VERSION;
 }
 
-function main(arguments_) {
-  if (arguments_.length !== 0) {
+function main(args) {
+  if (args.length !== 0) {
     throw new Error("Usage: node scripts/check-generated.js");
   }
 
   const generatedRoot = mkdtempSync(join(tmpdir(), "javascript-generated-"));
   try {
     generateParsers(generatedRoot);
-    const directory = join(generatedRoot, "src");
-    const paths = listFiles(directory);
-    if (JSON.stringify(paths) !== JSON.stringify(generatedPaths))
-      throw new Error(`Unexpected generated file list: ${paths.join(", ")}`);
-    const stale = paths.filter((path) =>
-      different(join(directory, path), join(root, "src", path)),
-    );
-    if (stale.length)
-      throw new Error(
-        `Generated files are stale or missing: ${stale.join(", ")}. Run npm run generate.`,
+    const versions = new Set();
+    for (const { name, path: grammarPath } of grammars) {
+      const directory = join(generatedRoot, grammarPath, "src");
+      const paths = listFiles(directory);
+      if (JSON.stringify(paths) !== JSON.stringify(generatedPaths))
+        throw new Error(`Unexpected generated file list: ${paths.join(", ")}`);
+      const stale = paths.filter((path) =>
+        different(join(directory, path), join(root, grammarPath, "src", path)),
       );
-    reportParserMetrics(generatedRoot);
+      if (stale.length)
+        throw new Error(
+          `Generated files are stale or missing: ${stale.join(", ")}. Run npm run generate.`,
+        );
+      versions.add(reportParserMetrics(name, join(generatedRoot, grammarPath)));
+    }
+    if (versions.size !== 1)
+      throw new Error(
+        "Generated parsers use different Tree-sitter ABI versions.",
+      );
     return 0;
   } finally {
     rmSync(generatedRoot, { recursive: true, force: true });

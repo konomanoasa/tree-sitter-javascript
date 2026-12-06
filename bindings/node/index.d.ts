@@ -1,5 +1,5 @@
 import type { Language } from "tree-sitter";
 
-declare const binding: Language & { HIGHLIGHTS_QUERY: string };
-
-export default binding;
+type Grammar = Language & { HIGHLIGHTS_QUERY: string };
+export declare const js_module: Grammar;
+export declare const js_script: Grammar;

@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import tokens from "../src/tokens.json" with { type: "json" };
+import tokens from "../common/tokens.json" with { type: "json" };
 import { identifierContinue, identifierStart } from "../unicode/identifiers.js";
 import { identifierTable } from "../unicode/ranges.js";
 
@@ -23,8 +23,10 @@ const cli = fileURLToPath(
     import.meta.resolve("tree-sitter-cli/package.json"),
   ),
 );
-const libraryName =
-  process.platform === "win32" ? "javascript.dll" : "javascript.so";
+export const grammars = JSON.parse(
+  readFileSync(join(root, "tree-sitter.json"), "utf8"),
+).grammars;
+const libraryExtension = process.platform === "win32" ? ".dll" : ".so";
 
 const fuzzOutputLimitBytes = 16 * 1024 * 1024;
 const fuzzTimeoutMs = 600_000;
@@ -57,14 +59,6 @@ export function runTreeSitter(args, options = {}) {
   });
 }
 
-export function buildParser(output) {
-  mkdirSync(dirname(output), { recursive: true });
-  const result = runTreeSitter(["build", "--output", output, root]);
-  if (result.error) throw result.error;
-  if (result.status !== 0)
-    throw new Error(result.stderr || result.stdout || "Parser build failed.");
-}
-
 const punctuation = {
   "(": "CALL",
   "=": "ASSIGN",
@@ -81,7 +75,7 @@ export function tokenName({ name, value }) {
     : (punctuation[value] ?? value.toUpperCase());
 }
 
-function tokenHeader(externals) {
+function tokenHeader(grammar) {
   const { ascii, ranges } = identifierTable(
     identifierStart,
     identifierContinue,
@@ -93,7 +87,7 @@ function tokenHeader(externals) {
     "#include <stdint.h>",
     "",
     "enum Token {",
-    ...externals.map((token) => `  ${tokenName(token)},`),
+    ...grammar.externals.map((token) => `  ${tokenName(token)},`),
     "  TOKEN_COUNT",
     "};",
     "",
@@ -102,8 +96,15 @@ function tokenHeader(externals) {
     ...ranges.map((row) => `  {${row.join(", ")}},`),
     "};",
     "static const char *const reserved_words[] = {",
-    ...tokens.reservedWords.map((word) => `  "${word}",`),
+    ...grammar.reserved.global.map(({ value }) => `  "${value}",`),
     "};",
+    ...(grammar.name === "js_script"
+      ? [
+          "static const char *const strict_words[] = {",
+          ...tokens.strictWords.map((word) => `  "${word}",`),
+          "};",
+        ]
+      : []),
     "static const char *const punctuators[] = {",
     ...tokens.punctuators.map(
       (text) => `  ${JSON.stringify(text).replaceAll("??", "?\\?")},`,
@@ -115,46 +116,71 @@ function tokenHeader(externals) {
 }
 
 export function generateParsers(outputRoot = root) {
-  const src = join(outputRoot, "src");
-  mkdirSync(src, { recursive: true });
-  const result = runTreeSitter(
-    ["generate", join(root, "grammar.js"), "--abi", "latest", "--output", src],
-    {
-      stdio: "inherit",
-    },
-  );
-  if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error("Parser generation failed.");
+  for (const { path } of grammars) {
+    const src = join(outputRoot, path, "src");
+    mkdirSync(src, { recursive: true });
+    const result = runTreeSitter(
+      [
+        "generate",
+        join(root, path, "grammar.js"),
+        "--abi",
+        "latest",
+        "--output",
+        src,
+      ],
+      {
+        stdio: "inherit",
+      },
+    );
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error("Parser generation failed.");
 
-  const grammar = JSON.parse(readFileSync(join(src, "grammar.json"), "utf8"));
-  writeFileSync(join(src, "tokens.h"), tokenHeader(grammar.externals));
+    const grammar = JSON.parse(readFileSync(join(src, "grammar.json"), "utf8"));
+    writeFileSync(join(src, "tokens.h"), tokenHeader(grammar));
+  }
+}
+
+function buildParser(path, output) {
+  mkdirSync(dirname(output), { recursive: true });
+  const result = runTreeSitter(["build", "--output", output, join(root, path)]);
+  if (result.error) throw result.error;
+  if (result.status !== 0)
+    throw new Error(result.stderr || result.stdout || "Parser build failed.");
 }
 
 function testCorpus(args) {
+  const update = args.some(
+    (arg) => arg === "--update" || /^-[dD0rh]*u/.test(arg),
+  );
   if (
+    !update &&
     args.some(
       (arg) =>
-        ["--update", "--debug-graph", "--open-log"].includes(arg) ||
-        /^-[d0rh]*[uD]/.test(arg),
+        ["--debug-graph", "--open-log"].includes(arg) || /^-[d0rh]*D/.test(arg),
     )
-  )
-    throw new Error(
-      "Use tree-sitter test directly to keep updates or debug output.",
-    );
+  ) {
+    throw new Error("Use tree-sitter test directly to keep debug output.");
+  }
   const directory = mkdtempSync(join(tmpdir(), "javascript-corpus-"));
   try {
-    for (const path of [
-      "grammar.js",
-      "package.json",
-      "queries",
-      "src",
-      "test/corpus",
-      "tree-sitter.json",
-      "unicode",
-    ])
-      cpSync(join(root, path), join(directory, path), { recursive: true });
+    if (!update) {
+      for (const path of new Set([
+        "package.json",
+        "test/corpus",
+        "tree-sitter.json",
+        ...grammars.flatMap(
+          ({ path, highlights, "external-files": external }) => [
+            join(path, "grammar.js"),
+            join(path, "src"),
+            ...highlights,
+            ...external,
+          ],
+        ),
+      ]))
+        cpSync(join(root, path), join(directory, path), { recursive: true });
+    }
     const result = runTreeSitter(["test", ...args], {
-      cwd: directory,
+      cwd: update ? root : directory,
       env: {
         TREE_SITTER_LIBDIR: join(directory, "lib"),
         TREE_SITTER_DIR: join(directory, "config"),
@@ -171,25 +197,29 @@ function testCorpus(args) {
 function fuzzParser(args) {
   const directory = mkdtempSync(join(tmpdir(), "javascript-fuzz-"));
   try {
-    const library = join(directory, libraryName);
-    buildParser(library);
-    const result = runTreeSitter(
-      ["fuzz", "--lib-path", library, "--lang-name", "javascript", ...args],
-      {
-        maxBuffer: fuzzOutputLimitBytes,
-        timeout: fuzzTimeoutMs,
-        killSignal: "SIGKILL",
-      },
-    );
-    process.stdout.write(result.stdout ?? "");
-    process.stderr.write(result.stderr ?? "");
-    if (result.error) throw result.error;
-    if (result.status !== 0) return result.status ?? 1;
-    return /^[1-9][0-9]* .+ corpus tests failed fuzzing$/m.test(
-      result.stdout + result.stderr,
-    )
-      ? 1
-      : 0;
+    for (const { name, path } of grammars) {
+      const library = join(directory, name + libraryExtension);
+      buildParser(path, library);
+      const result = runTreeSitter(
+        ["fuzz", "--lib-path", library, "--lang-name", name, ...args],
+        {
+          maxBuffer: fuzzOutputLimitBytes,
+          timeout: fuzzTimeoutMs,
+          killSignal: "SIGKILL",
+        },
+      );
+      process.stdout.write(result.stdout ?? "");
+      process.stderr.write(result.stderr ?? "");
+      if (result.error) throw result.error;
+      if (result.status !== 0) return result.status ?? 1;
+      if (
+        /^[1-9][0-9]* .+ corpus tests failed fuzzing$/m.test(
+          result.stdout + result.stderr,
+        )
+      )
+        return 1;
+    }
+    return 0;
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -197,22 +227,49 @@ function fuzzParser(args) {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  if (["generate-all", "build-all"].includes(args[0]) && args.length !== 1)
+  if (
+    ["generate-all", "build-all", "check-queries"].includes(args[0]) &&
+    args.length !== 1
+  )
     throw new Error(`Usage: node scripts/tree-sitter.js ${args[0]}`);
-  if (args[0] === "build-all") buildParser(join(root, "parsers", libraryName));
-  else if (args[0] === "generate-all") generateParsers();
+  if (args[0] === "build-all") {
+    for (const { name, path } of grammars)
+      buildParser(path, join(root, "parsers", name + libraryExtension));
+  } else if (args[0] === "generate-all") generateParsers();
   else if (args[0] === "test-corpus")
     process.exitCode = testCorpus(args.slice(1));
   else if (args[0] === "fuzz-all") process.exitCode = fuzzParser(args.slice(1));
   else if (args[0] === "check-queries") {
-    const result = spawnSync("ts_query_ls", ["check", "--format", "queries"], {
-      cwd: root,
-      timeout: queryTimeoutMs,
-      killSignal: "SIGKILL",
-      stdio: "inherit",
-    });
-    if (result.error) throw result.error;
-    process.exitCode = result.status ?? 1;
+    const config = JSON.parse(
+      readFileSync(join(root, ".tsqueryrc.json"), "utf8"),
+    );
+    for (const { name, highlights } of grammars) {
+      const parser_aliases = { ...config.parser_aliases, common: name };
+      const result = spawnSync(
+        "ts_query_ls",
+        [
+          "check",
+          "--format",
+          "--config",
+          JSON.stringify({ ...config, parser_aliases }),
+          ...highlights.map(dirname),
+        ],
+        {
+          cwd: root,
+          timeout: queryTimeoutMs,
+          killSignal: "SIGKILL",
+          stdio: "inherit",
+        },
+      );
+      if (result.error) throw result.error;
+      if (result.signal) {
+        process.stderr.write(`ts_query_ls terminated by ${result.signal}.\n`);
+      }
+      if (result.status !== 0) {
+        process.exitCode = result.status ?? 1;
+        break;
+      }
+    }
   } else {
     const result = runTreeSitter(args, {
       stdio: "inherit",

@@ -1,210 +1,6 @@
 ==================
-Unicode names and decimal BigInts are distinct expression operands
-==================
-π; 1_000n;
-
----
-
-(module
-  (expression_statement expression: (identifier))
-  (expression_statement expression: (bigint (decimal_digits group: (digit_group) group: (digit_group)))))
-
-==================
-Consecutive numeric separators are invalid
-:error
-==================
-1__0;
-
----
-
-==================
-Identifier escapes retain their source spelling
-==================
-\u{3c0}x\u0031;
-
----
-
-(module (expression_statement expression: (identifier)))
-
-==================
-Unicode 18 U+0558 starts an identifier and U+05C8 continues it in literal and escaped form
-==================
-՘׈; \u0558\u05C8;
-
----
-
-(module
-  (expression_statement expression: (identifier))
-  (expression_statement expression: (identifier)))
-
-==================
-Unicode 18 continuation character U+05C8 cannot start an escaped identifier
-:error
-==================
-\u05C8;
-
----
-
-==================
-An escape cannot start an identifier with a digit
-:error
-==================
-\u0030;
-
----
-
-==================
-A reserved name remains reserved when escaped
-:error
-==================
-\u0069f;
-
----
-
-==================
-Only an initial hashbang is recognized
-==================
-#!/usr/bin/env node
-true;
-
----
-
-(module (hashbang_comment) (expression_statement expression: (boolean)))
-
-==================
-Whitespace before a hashbang is invalid
-:error
-==================
-
- #!js
-true;
-
----
-
-==================
-BOM whitespace and string content retain separate ranges
-==================
-﻿π;﻿'﻿';
-
----
-
-(module
-  (expression_statement expression: (identifier))
-  (expression_statement expression: (string (string_content))))
-
-==================
-Fixed and braced Unicode escapes expose their original delimiters and digits
-:cst
-==================
-"a\u0041\u{0001f642}b";
-
----
-
-0:0  - 1:0    module
-0:0  - 0:23     expression_statement
-0:0  - 0:22       expression: string
-0:0  - 0:1          "\""
-0:1  - 0:2          string_content `a`
-0:2  - 0:8          escape_sequence
-0:2  - 0:4            "\\u"
-0:4  - 0:8            value: hex4_digits `0041`
-0:8  - 0:20         escape_sequence
-0:8  - 0:10           "\\u"
-0:10 - 0:11           "{"
-0:11 - 0:19           value: code_point `0001f642`
-0:19 - 0:20           "}"
-0:20 - 0:21         string_content `b`
-0:21 - 0:22         "\""
-0:22 - 0:23       ";"
-
-==================
-Out of range code point in a string
-:error
-==================
-"\u{110000}";
-
----
-
-==================
-Strict strings reject legacy octal escapes
-:error
-==================
-"\07";
-
----
-
-==================
-A block comment spans a line terminator
-==================
-123.5e-1; /* a
-b */ null;
-
----
-
-(module
-  (expression_statement expression: (number (decimal_digits) (decimal_digits) (exponent_part (decimal_digits))))
-  (comment)
-  (expression_statement expression: (null)))
-
-==================
-A leading BOM preserves the original byte ranges
-:cst
-==================
-﻿π; 1_000n;
----
-
-0:3  - 0:15   module
-0:3  - 0:6      expression_statement
-0:3  - 0:5        expression: identifier `π`
-0:5  - 0:6        ";"
-0:8  - 0:15     expression_statement
-0:8  - 0:14       expression: bigint
-0:8  - 0:13         decimal_digits
-0:8  - 0:9            group: digit_group `1`
-0:9  - 0:10           "_"
-0:10 - 0:13           group: digit_group `000`
-0:13 - 0:14         "n"
-0:14 - 0:15       ";"
-
-==================
-A numeric literal cannot touch the word operator that follows it
-:error
-==================
-0xFninstanceof Object;
-
----
-
-
-
-==================
-A decimal and a word operator can meet across a block comment
-==================
-1./*unit*/in data;
-
----
-
-(module
-  (expression_statement
-    expression: (binary_expression left: (number (decimal_digits)) (comment) right: (identifier))))
-
-==================
-One- and two-character Unicode identifiers start statements after a restricted return
-==================
-function f() { return
-π
-雪雪; }
-
----
-
-(module
-  (function_declaration name: (identifier) parameters: (formal_parameters)
-    body: (statement_block
-      (return_statement)
-      (expression_statement expression: (identifier))
-      (expression_statement expression: (identifier)))))
-
-==================
 Radix, digit groups, decimal points, exponent signs and the BigInt suffix own distinct ranges
+:language(js_module)
 :cst
 ==================
 0XCA_FE_01n; 1.25E-3; .4e+5;
@@ -244,6 +40,7 @@ Radix, digit groups, decimal points, exponent signs and the BigInt suffix own di
 
 ==================
 Binary and octal digits retain their radix across separators and suffixes
+:language(js_module)
 ==================
 [0b00_01, 0B1n, 0o06_70n, 0O7, 0xFE, 0e03, 1.e2, 1..x, 1 .x];
 
@@ -284,21 +81,65 @@ Binary and octal digits retain their radix across separators and suffixes
         property: (identifier)))))
 
 ==================
-A radix prefix at EOF requires a digit
-:error
+Legacy octal integers and non-octal decimals have their own digits
+:language(js_script)
 ==================
-0x
+077; 08.5;
+
 ---
 
+(script
+  (expression_statement
+    expression: (number
+      (octal_digits)))
+  (expression_statement
+    expression: (number
+      (decimal_digits)
+      (decimal_digits))))
+
 ==================
-A radix prefix cannot cross a comment to reach its first digit
-:error
+Unicode names and decimal BigInts are distinct expression operands
+:language(js_module)
 ==================
-0b/*gap*/1;
+π; 1_000n;
+
 ---
+
+(module
+  (expression_statement
+    expression: (identifier))
+  (expression_statement
+    expression: (bigint
+      (decimal_digits
+        group: (digit_group)
+        group: (digit_group)))))
+
+==================
+A legacy integer ends before a non-ASCII line terminator or space
+:language(js_script)
+:cst
+==================
+x = 08 y = 00 ;
+---
+
+0:0  - 0:18   script
+0:0  - 0:9      expression_statement
+0:0  - 0:6        expression: assignment_expression
+0:0  - 0:1          left: identifier `x`
+0:2  - 0:3          "="
+0:4  - 0:6          right: number
+0:4  - 0:6            decimal_digits `08`
+0:9  - 0:18     expression_statement
+0:9  - 0:15       expression: assignment_expression
+0:9  - 0:10         left: identifier `y`
+0:11 - 0:12         "="
+0:13 - 0:15         right: number
+0:13 - 0:15           octal_digits `00`
+0:17 - 0:18       ";"
 
 ==================
 A decimal integer cannot start a digit group after a leading zero
+:language(js_module)
 :error
 ==================
 0_1;
@@ -306,13 +147,121 @@ A decimal integer cannot start a digit group after a leading zero
 
 ==================
 A fractional literal cannot take a BigInt suffix
+:language(js_module)
 :error
 ==================
 1.0n;
 ---
 
 ==================
+A legacy integer cannot touch a non-ASCII identifier start
+:language(js_script)
+:error
+==================
+x = 00π;
+
+---
+
+==================
+A line beginning with a decimal fraction terminates a directive
+:language(js_script)
+:error
+==================
+"use strict"
+.5; with (obj) {}
+
+---
+
+==================
+An inline decrement followed by greater-than remains an expression
+:language(js_script)
+==================
+a --> b;
+
+---
+
+(script
+  (expression_statement
+    expression: (binary_expression
+      left: (update_expression
+        argument: (identifier))
+      right: (identifier))))
+
+==================
+Only an initial hashbang is recognized
+:language(js_module)
+==================
+#!/usr/bin/env node
+true;
+
+---
+
+(module
+  (hashbang_comment)
+  (expression_statement
+    expression: (boolean)))
+
+==================
+A leading BOM preserves the original byte ranges
+:language(js_module)
+:cst
+==================
+﻿π; 1_000n;
+---
+
+0:3  - 0:15   module
+0:3  - 0:6      expression_statement
+0:3  - 0:5        expression: identifier `π`
+0:5  - 0:6        ";"
+0:8  - 0:15     expression_statement
+0:8  - 0:14       expression: bigint
+0:8  - 0:13         decimal_digits
+0:8  - 0:9            group: digit_group `1`
+0:9  - 0:10           "_"
+0:10 - 0:13           group: digit_group `000`
+0:13 - 0:14         "n"
+0:14 - 0:15       ";"
+
+==================
+Consecutive numeric separators are invalid
+:language(js_module)
+:error
+==================
+1__0;
+
+---
+
+==================
+Whitespace before a hashbang is invalid
+:language(js_module)
+:error
+==================
+
+ #!js
+true;
+
+---
+
+==================
+A numeric literal cannot touch the word operator that follows it
+:language(js_module)
+:error
+==================
+0xFninstanceof Object;
+
+---
+
+==================
+A radix prefix at EOF requires a digit
+:language(js_module)
+:error
+==================
+0x
+---
+
+==================
 A digit group cannot cross a line break after a separator
+:language(js_module)
 :error
 ==================
 [1_
@@ -321,14 +270,277 @@ A digit group cannot cross a line break after a separator
 
 ==================
 A signed exponent at EOF requires a digit
+:language(js_module)
 :error
 ==================
 1E-
 ---
 
 ==================
-A braced Unicode escape above the maximum code point is invalid in a string
+Identifier escapes retain their source spelling
+:language(js_module)
+==================
+\u{3c0}x\u0031;
+
+---
+
+(module
+  (expression_statement
+    expression: (identifier)))
+
+==================
+Unicode 18 U+0558 starts an identifier and U+05C8 continues it in literal and escaped form
+:language(js_module)
+==================
+՘׈; \u0558\u05C8;
+
+---
+
+(module
+  (expression_statement
+    expression: (identifier))
+  (expression_statement
+    expression: (identifier)))
+
+==================
+Fixed and braced Unicode escapes expose their original delimiters and digits
+:language(js_module)
+:cst
+==================
+"a\u0041\u{0001f642}b";
+
+---
+
+0:0  - 1:0    module
+0:0  - 0:23     expression_statement
+0:0  - 0:22       expression: string
+0:0  - 0:1          "\""
+0:1  - 0:2          string_content `a`
+0:2  - 0:8          escape_sequence
+0:2  - 0:4            "\\u"
+0:4  - 0:8            value: hex4_digits `0041`
+0:8  - 0:20         escape_sequence
+0:8  - 0:10           "\\u"
+0:10 - 0:11           "{"
+0:11 - 0:19           value: code_point `0001f642`
+0:19 - 0:20           "}"
+0:20 - 0:21         string_content `b`
+0:21 - 0:22         "\""
+0:22 - 0:23       ";"
+
+==================
+One- and two-character Unicode identifiers start statements after a restricted return
+:language(js_module)
+==================
+function f() { return
+π
+雪雪; }
+
+---
+
+(module
+  (function_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (return_statement)
+      (expression_statement
+        expression: (identifier))
+      (expression_statement
+        expression: (identifier)))))
+
+==================
+Unicode 18 continuation character U+05C8 cannot start an escaped identifier
+:language(js_module)
+:error
+==================
+\u05C8;
+
+---
+
+==================
+An escape cannot start an identifier with a digit
+:language(js_module)
+:error
+==================
+\u0030;
+
+---
+
+==================
+A reserved name remains reserved when escaped
+:language(js_module)
+:error
+==================
+\u0069f;
+
+---
+
+==================
+Legacy numeric string escapes in sloppy strings remain escapes
+:language(js_script)
+==================
+"\123\8";
+
+---
+
+(script
+  (expression_statement
+    expression: (string
+      (escape_sequence)
+      (escape_sequence))))
+
+==================
+BOM whitespace and string content retain separate ranges
+:language(js_module)
+==================
+﻿π;﻿'﻿';
+
+---
+
+(module
+  (expression_statement
+    expression: (identifier))
+  (expression_statement
+    expression: (string
+      (string_content))))
+
+==================
+Out of range code point in a string
+:language(js_module)
 :error
 ==================
 "\u{110000}";
+
+---
+
+==================
+Strict strings reject legacy octal escapes
+:language(js_module)
+:error
+==================
+"\07";
+
+---
+
+==================
+A braced Unicode escape above the maximum code point is invalid in a string
+:language(js_module)
+:error
+==================
+"\u{110000}";
+---
+
+==================
+A strict directive also restricts earlier strings in its prologue
+:language(js_script)
+:error
+==================
+"\1"; "use strict";
+
+---
+
+==================
+A template has its own escape rules in sloppy code
+:language(js_script)
+:error
+==================
+`\1`;
+
+---
+
+==================
+A block comment spans a line terminator
+:language(js_module)
+==================
+123.5e-1; /* a
+b */ null;
+
+---
+
+(module
+  (expression_statement
+    expression: (number
+      (decimal_digits)
+      (decimal_digits)
+      (exponent_part
+        (decimal_digits))))
+  (comment)
+  (expression_statement
+    expression: (null)))
+
+==================
+A decimal and a word operator can meet across a block comment
+:language(js_module)
+==================
+1./*unit*/in data;
+
+---
+
+(module
+  (expression_statement
+    expression: (binary_expression
+      left: (number
+        (decimal_digits))
+      (comment)
+      right: (identifier))))
+
+==================
+Script HTML comments preserve both markers in strict code
+:language(js_script)
+==================
+"use strict"; <!-- first
+  --> second
+x;
+
+---
+
+(script
+  (expression_statement
+    expression: (string
+      (string_content)))
+  (comment)
+  (comment)
+  (expression_statement
+    expression: (identifier)))
+
+==================
+A radix prefix cannot cross a comment to reach its first digit
+:language(js_module)
+:error
+==================
+0b/*gap*/1;
+---
+
+==================
+A sloppy let identifier can own an index or precede a word operator
+:language(js_script)
+==================
+var let; const x = let[0]; let instanceof Object;
+
+---
+
+(script
+  (variable_statement
+    (variable_declarator
+      name: (identifier)))
+  (lexical_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (member_expression
+        object: (identifier)
+        property: (number
+          (decimal_digits)))))
+  (expression_statement
+    expression: (binary_expression
+      left: (identifier)
+      right: (identifier))))
+
+==================
+A non-ASCII symbol after the class keyword is invalid
+:language(js_script)
+:error
+==================
+class€C {}
+
 ---

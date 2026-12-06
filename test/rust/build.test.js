@@ -34,7 +34,7 @@ test("Rust distribution metadata matches the configured grammar", {
   );
 });
 
-test("Cargo and npm archives build the language and query", () => {
+test("Cargo and npm archives build both languages and their queries", () => {
   const directory = mkdtempSync(join(tmpdir(), "rust-dist-"));
   try {
     const target = join(directory, "target");
@@ -56,15 +56,12 @@ test("Cargo and npm archives build the language and query", () => {
     mkdirSync(source);
     run("tar", ["-xf", join(archives, crates[0]), "-C", source], directory);
     const extracted = join(source, crates[0].slice(0, -".crate".length));
-    for (const { sourceRoot, flags } of [
-      { sourceRoot: extracted, flags: ["--locked"] },
-      { sourceRoot: unpackNpmArchive(directory), flags: ["--locked"] },
-    ]) {
+    for (const sourceRoot of [extracted, unpackNpmArchive(directory)]) {
       const output = run(
         "cargo",
         [
           "test",
-          ...flags,
+          "--locked",
           "--offline",
           "--target-dir",
           join(directory, "build"),
@@ -73,7 +70,7 @@ test("Cargo and npm archives build the language and query", () => {
         ],
         sourceRoot,
       );
-      assert.match(output, /^test result: ok[.] 1 passed;/m);
+      assert.match(output, /^test result: ok[.] [1-9][0-9]* passed;/m);
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });

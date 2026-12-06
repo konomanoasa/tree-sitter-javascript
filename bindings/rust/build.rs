@@ -15,9 +15,17 @@ fn main() {
     println!("cargo::rerun-if-changed={}", Path::new(&headers).display());
   }
 
-  println!("cargo::rerun-if-changed=src");
-  build
-    .include("src")
-    .files(["src/parser.c", "src/scanner.c"])
-    .compile("tree-sitter-javascript");
+  println!("cargo::rerun-if-changed=common/scanner.h");
+  for (directory, library) in [
+    ("src", "tree-sitter-js-module"),
+    ("js_script/src", "tree-sitter-js-script"),
+  ] {
+    println!("cargo::rerun-if-changed={directory}");
+    let src = Path::new(directory);
+    build
+      .clone()
+      .include(src)
+      .files([src.join("parser.c"), src.join("scanner.c")])
+      .compile(library);
+  }
 }

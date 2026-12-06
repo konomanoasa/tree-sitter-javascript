@@ -1,5 +1,6 @@
 ==================
 A newline after return terminates it before the next expression
+:language(js_module)
 ==================
 function f(){ return
 x; }
@@ -12,10 +13,12 @@ x; }
     parameters: (formal_parameters)
     body: (statement_block
       (return_statement)
-      (expression_statement expression: (identifier)))))
+      (expression_statement
+        expression: (identifier)))))
 
 ==================
 A same-line return owns the expression
+:language(js_module)
 ==================
 function f(){return x}
 
@@ -25,36 +28,13 @@ function f(){return x}
   (function_declaration
     name: (identifier)
     parameters: (formal_parameters)
-    body: (statement_block (return_statement argument: (identifier)))))
-
-==================
-Parentheses on the next line continue a call
-==================
-a
-(b)
-
----
-
-(module
-  (expression_statement
-    expression: (call_expression
-      function: (identifier)
-      arguments: (arguments (identifier)))))
-
-==================
-An uninitialized binding can end before a parenthesized statement
-==================
-let x
-(y)
-
----
-
-(module
-  (lexical_declaration (variable_declarator name: (identifier)))
-  (expression_statement expression: (parenthesized_expression (identifier))))
+    body: (statement_block
+      (return_statement
+        argument: (identifier)))))
 
 ==================
 A multiline comment terminates a restricted return
+:language(js_module)
 ==================
 function f(){return /*a
 b*/ x}
@@ -66,28 +46,85 @@ b*/ x}
     name: (identifier)
     parameters: (formal_parameters)
     body: (statement_block
-      (return_statement (comment))
-      (expression_statement expression: (identifier)))))
+      (return_statement
+        (comment))
+      (expression_statement
+        expression: (identifier)))))
 
 ==================
-A newline cannot separate throw from its argument
-:error
+A line terminator after yield permits a following sequence comma
+:language(js_module)
 ==================
-function f(){throw
-x}
+function* f(){yield
+, value;}
+
+---
+
+(module
+  (generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement
+        expression: (sequence_expression
+          (yield_expression)
+          (identifier))))))
+
+==================
+A line break after yield inside an index preserves the following postfix update
+:language(js_module)
+==================
+function* f() {
+  x[yield
+  ]++;
+  x[yield /*
+  */]--
+  y;
+}
 
 ---
 
+(module
+  (generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement
+        expression: (update_expression
+          argument: (member_expression
+            object: (identifier)
+            property: (yield_expression))))
+      (expression_statement
+        expression: (update_expression
+          argument: (member_expression
+            object: (identifier)
+            property: (yield_expression)
+            (comment))))
+      (expression_statement
+        expression: (identifier)))))
+
 ==================
-A module cannot return from a nested block
-:error
+Async generator parameters retain yield and await in a default initializer
+:language(js_module)
 ==================
-{return;}
+async function* f(p = yield await x) {}
 
 ---
+
+(module
+  (async_generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters
+      (assignment_pattern
+        left: (identifier)
+        right: (yield_expression
+          argument: (await_expression
+            argument: (identifier)))))
+    body: (statement_block)))
 
 ==================
 An arrow body can return from a nested block
+:language(js_module)
 ==================
 const f = (x) => { if (x) return x; };
 
@@ -98,50 +135,133 @@ const f = (x) => { if (x) return x; };
     (variable_declarator
       name: (identifier)
       value: (arrow_function
-        parameters: (formal_parameters (identifier))
+        parameters: (formal_parameters
+          (identifier))
         body: (statement_block
           (if_statement
             condition: (identifier)
-            consequence: (return_statement argument: (identifier))))))))
+            consequence: (return_statement
+              argument: (identifier))))))))
 
 ==================
-An ordinary function cannot use await as an operator
+A module cannot return from a nested block
+:language(js_module)
 :error
 ==================
-function f(){await p;}
+{return;}
 
 ---
 
 ==================
-An async function awaits within its body
+A static block does not inherit Return from an enclosing function
+:language(js_module)
+:error
 ==================
-async function f(){ await p; }
+function f() { class C { static { return; } } }
+
+---
+
+==================
+An async arrow head cannot use its enclosing generator's yield parameter
+:language(js_module)
+:error
+==================
+function* g() { const f = async (p = yield x) => p; }
+
+---
+
+==================
+Parentheses on the next line continue a call
+:language(js_module)
+==================
+a
+(b)
 
 ---
 
 (module
-  (async_function_declaration
-    name: (identifier)
-    parameters: (formal_parameters)
-    body: (statement_block
-      (expression_statement expression: (await_expression argument: (identifier))))))
+  (expression_statement
+    expression: (call_expression
+      function: (identifier)
+      arguments: (arguments
+        (identifier)))))
 
 ==================
-A generator yields a delegated expression
+A line break after let in a single-statement body ends an expression statement
+:language(js_script)
 ==================
-function* g(){yield* xs;}
+if (ok) let
+x = 1
+label: let
+{}
+
+---
+
+(script
+  (if_statement
+    condition: (identifier)
+    consequence: (expression_statement
+      expression: (identifier)))
+  (expression_statement
+    expression: (assignment_expression
+      left: (identifier)
+      right: (number
+        (decimal_digits))))
+  (labelled_statement
+    label: (identifier)
+    body: (expression_statement
+      expression: (identifier)))
+  (statement_block))
+
+==================
+A line break before the property name preserves setter arity
+:language(js_module)
+:error
+==================
+class C { set
+  value() {} }
+
+---
+
+==================
+A with body cannot be a labelled function declaration
+:language(js_script)
+:error
+==================
+with (o) l: function f() {}
+
+---
+
+==================
+A line break after let in a single-statement body cannot precede an index
+:language(js_script)
+:error
+==================
+if (ok) let
+[a] = b
+
+---
+
+==================
+An uninitialized binding can end before a parenthesized statement
+:language(js_module)
+==================
+let x
+(y)
 
 ---
 
 (module
-  (generator_declaration
-    name: (identifier)
-    parameters: (formal_parameters)
-    body: (statement_block
-      (expression_statement expression: (yield_expression argument: (identifier))))))
+  (lexical_declaration
+    (variable_declarator
+      name: (identifier)))
+  (expression_statement
+    expression: (parenthesized_expression
+      (identifier))))
 
 ==================
 Object bindings own a default initializer
+:language(js_module)
 ==================
 const {x: y = 1} = input;
 
@@ -153,125 +273,15 @@ const {x: y = 1} = input;
       name: (object_pattern
         (pair_pattern
           name: (identifier)
-          value: (assignment_pattern left: (identifier) right: (number (decimal_digits)))))
+          value: (assignment_pattern
+            left: (identifier)
+            right: (number
+              (decimal_digits)))))
       value: (identifier))))
 
 ==================
-A class field and a member reference preserve the private name
-==================
-class C { #x; read() { return this.#x; } }
-
----
-
-(module
-  (class_declaration
-    name: (identifier)
-    body: (class_body
-      (class_field name: (private_identifier))
-      (method_definition
-        name: (identifier)
-        parameters: (formal_parameters)
-        body: (statement_block
-          (return_statement
-            argument: (member_expression
-              object: (this)
-              property: (private_identifier))))))))
-
-==================
-Updates separated by a line terminator start a prefix expression
-==================
-a
-++b
-
----
-
-(module
-  (expression_statement expression: (identifier))
-  (expression_statement expression: (update_expression argument: (identifier))))
-
-==================
-A newline between parameters and an arrow is invalid
-:error
-==================
-(x)
-=> x;
-
----
-
-==================
-A do-while statement can end on the same line
-==================
-do {} while (x) y;
-
----
-
-(module
-  (do_statement body: (statement_block) condition: (identifier))
-  (expression_statement expression: (identifier)))
-
-==================
-Private brand checks use a private identifier on the left of in
-==================
-class C { #x; has(o){return #x in o;} }
-
----
-
-(module
-  (class_declaration
-    name: (identifier)
-    body: (class_body
-      (class_field name: (private_identifier))
-      (method_definition
-        name: (identifier)
-        parameters: (formal_parameters (identifier))
-        body: (statement_block
-          (return_statement
-            argument: (binary_expression
-              left: (private_identifier)
-              right: (identifier))))))))
-
-==================
-A const binding needs an initializer
-:error
-==================
-const x;
-
----
-
-==================
-A destructuring declaration needs an initializer
-:error
-==================
-let {x};
-
----
-
-==================
-A strict binding cannot shadow eval
-:error
-==================
-let eval;
-
----
-
-==================
-Optional chains cannot be assignment targets
-:error
-==================
-a?.b = 1;
-
----
-
-==================
-A literal cannot be assigned
-:error
-==================
-1 = x;
-
----
-
-==================
 A shorthand default belongs to the destructuring assignment
+:language(js_module)
 ==================
 ({a = 1} = obj);
 
@@ -282,84 +292,60 @@ A shorthand default belongs to the destructuring assignment
     expression: (parenthesized_expression
       (assignment_expression
         left: (assignment_object_pattern
-          (shorthand_assignment_pattern left: (identifier) right: (number (decimal_digits))))
+          (shorthand_assignment_pattern
+            left: (identifier)
+            right: (number
+              (decimal_digits))))
         right: (identifier)))))
 
 ==================
-An unparenthesized in operator cannot appear in a three-part for initializer
+A const binding needs an initializer
+:language(js_module)
 :error
 ==================
-for (a in b; ; ) {}
+const x;
 
 ---
 
 ==================
-A parenthesized in expression can initialize a for loop
-==================
-for ((a in b); ; ) {}
-
----
-
-(module
-  (for_statement
-    initializer: (parenthesized_expression
-      (binary_expression left: (identifier) right: (identifier)))
-    body: (statement_block)))
-
-==================
-A class-private method cannot be declared in an object literal
+A destructuring declaration needs an initializer
+:language(js_module)
 :error
 ==================
-({ #x(){} });
+let {x};
 
 ---
 
 ==================
-A synchronous for-of excludes bare async even across line terminators
+A strict binding cannot shadow eval
+:language(js_module)
 :error
 ==================
-for (async /*
-*/ of values) {}
+let eval;
 
 ---
 
 ==================
-A for-await-of loop permits async as its assignment target
+Optional chains cannot be assignment targets
+:language(js_module)
+:error
 ==================
-for await (async of values) {}
+a?.b = 1;
 
 ---
 
-(module
-  (for_of_statement left: (identifier) right: (identifier) body: (statement_block)))
-
 ==================
-An async arrow with parameter of can initialize a three-part for
+A literal cannot be assigned
+:language(js_module)
+:error
 ==================
-for (async of => of; ; ) {}
+1 = x;
 
 ---
-
-(module
-  (for_statement
-    initializer: (arrow_function parameters: (identifier) body: (identifier))
-    body: (statement_block)))
-
-==================
-Switch cases retain their statements and default position
-==================
-switch (x) { case 0: break; default: debugger; }
-
----
-
-(module
-  (switch_statement
-    value: (identifier)
-    (switch_case value: (number (decimal_digits)) (break_statement))
-    (switch_default (debugger_statement))))
 
 ==================
 The catch binding and the finalizer belong to the try statement
+:language(js_module)
 ==================
 try { throw value; } catch (e) {} finally {}
 
@@ -367,34 +353,62 @@ try { throw value; } catch (e) {} finally {}
 
 (module
   (try_statement
-    body: (statement_block (throw_statement argument: (identifier)))
-    handler: (catch_clause parameter: (identifier) body: (statement_block))
-    finalizer: (finally_clause body: (statement_block))))
+    body: (statement_block
+      (throw_statement
+        argument: (identifier)))
+    handler: (catch_clause
+      parameter: (identifier)
+      body: (statement_block))
+    finalizer: (finally_clause
+      body: (statement_block))))
 
 ==================
-A computed method follows an uninitialized field while an index continues its initializer
+A newline cannot separate throw from its argument
+:language(js_module)
+:error
 ==================
-class C {
-  x
-  [name]() {}
-  value = obj
-  [key]
-}
+function f(){throw
+x}
+
+---
+
+==================
+An async function awaits within its body
+:language(js_module)
+==================
+async function f(){ await p; }
 
 ---
 
 (module
-  (class_declaration
+  (async_function_declaration
     name: (identifier)
-    body: (class_body
-      (class_field name: (identifier))
-      (method_definition name: (computed_property_name (identifier))
-        parameters: (formal_parameters) body: (statement_block))
-      (class_field name: (identifier) value: (member_expression
-        object: (identifier) property: (identifier))))))
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement
+        expression: (await_expression
+          argument: (identifier))))))
+
+==================
+A generator yields a delegated expression
+:language(js_module)
+==================
+function* g(){yield* xs;}
+
+---
+
+(module
+  (generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement
+        expression: (yield_expression
+          argument: (identifier))))))
 
 ==================
 Line breaks preserve static fields, accessors, generators and static blocks
+:language(js_module)
 ==================
 class C {
   static
@@ -413,63 +427,530 @@ class C {
   (class_declaration
     name: (identifier)
     body: (class_body
-      (class_field name: (identifier))
-      (method_definition name: (identifier) body: (statement_block))
-      (static_method (method_definition name: (identifier)
-        parameters: (formal_parameters) body: (statement_block)))
-      (class_static_block body: (statement_block)))))
+      (class_field
+        name: (identifier))
+      (method_definition
+        name: (identifier)
+        body: (statement_block))
+      (static_method
+        (method_definition
+          name: (identifier)
+          parameters: (formal_parameters)
+          body: (statement_block)))
+      (class_static_block
+        body: (statement_block)))))
 
 ==================
-A line break before the property name preserves setter arity
+Non-strict iteration can assign to a function call
+:language(js_script)
+==================
+for (f() in o) {} for ((g()) of xs) {}
+
+---
+
+(script
+  (for_in_statement
+    left: (call_expression
+      function: (identifier)
+      arguments: (arguments))
+    right: (identifier)
+    body: (statement_block))
+  (for_of_statement
+    left: (parenthesized_expression
+      (call_expression
+        function: (identifier)
+        arguments: (arguments)))
+    right: (identifier)
+    body: (statement_block)))
+
+==================
+An ordinary function cannot use await as an operator
+:language(js_module)
 :error
 ==================
-class C { set
-  value() {} }
+function f(){await p;}
 
 ---
 
 ==================
-A line terminator after yield permits a following sequence comma
+A directive applies to the function name and simple parameters
+:language(js_script)
+:error
 ==================
-function* f(){yield
-, value;}
+function eval(x) { "use strict"; }
+
+---
+
+==================
+An inherited strict function cannot iterate into a call
+:language(js_script)
+:error
+==================
+"use strict"; function f() { for (g() in o) {} }
+
+---
+
+==================
+A class field and a member reference preserve the private name
+:language(js_module)
+==================
+class C { #x; read() { return this.#x; } }
 
 ---
 
 (module
-  (generator_declaration
+  (class_declaration
     name: (identifier)
-    parameters: (formal_parameters)
-    body: (statement_block
-      (expression_statement expression: (sequence_expression
-        (yield_expression) (identifier))))))
+    body: (class_body
+      (class_field
+        name: (private_identifier))
+      (method_definition
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (statement_block
+          (return_statement
+            argument: (member_expression
+              object: (this)
+              property: (private_identifier))))))))
 
 ==================
-A line break after yield inside an index preserves the following postfix update
+A class-private method cannot be declared in an object literal
+:language(js_module)
+:error
 ==================
-function* f() {
-  x[yield
-  ]++;
-  x[yield /*
-  */]--
-  y;
+({ #x(){} });
+
+---
+
+==================
+A class method in a sloppy Script has strict bindings
+:language(js_script)
+:error
+==================
+class C { m(arguments) {} }
+
+---
+
+==================
+Updates separated by a line terminator start a prefix expression
+:language(js_module)
+==================
+a
+++b
+
+---
+
+(module
+  (expression_statement
+    expression: (identifier))
+  (expression_statement
+    expression: (update_expression
+      argument: (identifier))))
+
+==================
+A newline between parameters and an arrow is invalid
+:language(js_module)
+:error
+==================
+(x)
+:language(js_module)
+=> x;
+
+---
+
+==================
+A do-while statement can end on the same line
+:language(js_module)
+==================
+do {} while (x) y;
+
+---
+
+(module
+  (do_statement
+    body: (statement_block)
+    condition: (identifier))
+  (expression_statement
+    expression: (identifier)))
+
+==================
+A parenthesized in expression can initialize a for loop
+:language(js_module)
+==================
+for ((a in b); ; ) {}
+
+---
+
+(module
+  (for_statement
+    initializer: (parenthesized_expression
+      (binary_expression
+        left: (identifier)
+        right: (identifier)))
+    body: (statement_block)))
+
+==================
+A for-await-of loop permits async as its assignment target
+:language(js_module)
+==================
+for await (async of values) {}
+
+---
+
+(module
+  (for_of_statement
+    left: (identifier)
+    right: (identifier)
+    body: (statement_block)))
+
+==================
+A Script for-in or three-part for head can start with the identifier let
+:language(js_script)
+==================
+for (let.a in b);
+for (let.a; ;) break;
+for (l\u0065t.a of b);
+
+---
+
+(script
+  (for_in_statement
+    left: (member_expression
+      object: (identifier)
+      property: (identifier))
+    right: (identifier)
+    body: (empty_statement))
+  (for_statement
+    initializer: (member_expression
+      object: (identifier)
+      property: (identifier))
+    body: (break_statement))
+  (for_of_statement
+    left: (member_expression
+      object: (identifier)
+      property: (identifier))
+    right: (identifier)
+    body: (empty_statement)))
+
+==================
+An async arrow with parameter of can initialize a three-part for
+:language(js_module)
+==================
+for (async of => of; ; ) {}
+
+---
+
+(module
+  (for_statement
+    initializer: (arrow_function
+      parameters: (identifier)
+      body: (identifier))
+    body: (statement_block)))
+
+==================
+A computed method follows an uninitialized field while an index continues its initializer
+:language(js_module)
+==================
+class C {
+  x
+  [name]() {}
+  value = obj
+  [key]
 }
 
 ---
 
 (module
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (class_field
+        name: (identifier))
+      (method_definition
+        name: (computed_property_name
+          (identifier))
+        parameters: (formal_parameters)
+        body: (statement_block))
+      (class_field
+        name: (identifier)
+        value: (member_expression
+          object: (identifier)
+          property: (identifier))))))
+
+==================
+A field initializer inherits Yield while a static block supplies Await
+:language(js_module)
+==================
+function* g() { class C { x = yield v; static { await p; } } }
+
+---
+
+(module
   (generator_declaration
     name: (identifier)
     parameters: (formal_parameters)
     body: (statement_block
-      (expression_statement expression: (update_expression
-        argument: (member_expression object: (identifier) property: (yield_expression))))
-      (expression_statement expression: (update_expression
-        argument: (member_expression object: (identifier) property: (yield_expression) (comment))))
-      (expression_statement expression: (identifier)))))
+      (class_declaration
+        name: (identifier)
+        body: (class_body
+          (class_field
+            name: (identifier)
+            value: (yield_expression
+              argument: (identifier)))
+          (class_static_block
+            body: (statement_block
+              (expression_statement
+                expression: (await_expression
+                  argument: (identifier))))))))))
+
+==================
+An initialized var binding is allowed in a non-strict for-in head
+:language(js_script)
+==================
+for (var k = 1 in obj) {}
+
+---
+
+(script
+  (for_in_statement
+    left: (variable_declarator
+      name: (identifier)
+      value: (number
+        (decimal_digits)))
+    right: (identifier)
+    body: (statement_block)))
+
+==================
+A yield without an operand can end an initialized var binding in a for-in head
+:language(js_script)
+==================
+function* g() { for (var k = yield in obj) {} }
+
+---
+
+(script
+  (generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (for_in_statement
+        left: (variable_declarator
+          name: (identifier)
+          value: (yield_expression))
+        right: (identifier)
+        body: (statement_block)))))
+
+==================
+A Module rejects a for-in var binding initialized with yield
+:language(js_module)
+:error
+==================
+function* g() { for (var k = yield in obj) {} }
+
+---
+
+==================
+A three-part for head shares the initialized var prefix
+:language(js_script)
+==================
+for (var k = 1; ; ) {}
+
+---
+
+(script
+  (for_statement
+    initializer: (variable_declarator
+      name: (identifier)
+      value: (number
+        (decimal_digits)))
+    body: (statement_block)))
+
+==================
+An unparenthesized in operator cannot appear in a three-part for initializer
+:language(js_module)
+:error
+==================
+for (a in b; ; ) {}
+
+---
+
+==================
+A synchronous for-of excludes bare async even across line terminators
+:language(js_module)
+:error
+==================
+for (async /*
+*/ of values) {}
+
+---
+
+==================
+A Script for-of target cannot start with let
+:language(js_script)
+:error
+==================
+for (let.a of b);
+
+---
+
+==================
+A Script for-await-of target cannot start with let
+:language(js_script)
+:error
+==================
+async function f() { for await (let.a of b); }
+
+---
+
+==================
+A loop body cannot be a multiply labelled function declaration
+:language(js_script)
+:error
+==================
+while (running) outer: inner: function f() {}
+
+---
+
+==================
+Private brand checks use a private identifier on the left of in
+:language(js_module)
+==================
+class C { #x; has(o){return #x in o;} }
+
+---
+
+(module
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (class_field
+        name: (private_identifier))
+      (method_definition
+        name: (identifier)
+        parameters: (formal_parameters
+          (identifier))
+        body: (statement_block
+          (return_statement
+            argument: (binary_expression
+              left: (private_identifier)
+              right: (identifier))))))))
+
+==================
+A with statement owns its object and body
+:language(js_script)
+==================
+with (obj) {}
+
+---
+
+(script
+  (with_statement
+    object: (identifier)
+    body: (statement_block)))
+
+==================
+A parenthesized string does not enable strict mode
+:language(js_script)
+==================
+("use strict"); with(obj) {}
+
+---
+
+(script
+  (expression_statement
+    expression: (parenthesized_expression
+      (string
+        (string_content))))
+  (with_statement
+    object: (identifier)
+    body: (statement_block)))
+
+==================
+A directive in a Script forbids with
+:language(js_script)
+:error
+==================
+"other"; "use strict"; with (obj) {}
+
+---
+
+==================
+A directive requires simple formal parameters
+:language(js_script)
+:error
+==================
+function f(x = 0) { "use strict"; }
+
+---
+
+==================
+Switch cases retain their statements and default position
+:language(js_module)
+==================
+switch (x) { case 0: break; default: debugger; }
+
+---
+
+(module
+  (switch_statement
+    value: (identifier)
+    (switch_case
+      value: (number
+        (decimal_digits))
+      (break_statement))
+    (switch_default
+      (debugger_statement))))
+
+==================
+A label may precede an if with a direct function in a loop body
+:language(js_script)
+==================
+while (running) outer: inner: if (ok) function f() {}
+
+---
+
+(script
+  (while_statement
+    condition: (identifier)
+    body: (labelled_statement
+      label: (identifier)
+      body: (labelled_statement
+        label: (identifier)
+        body: (if_statement
+          condition: (identifier)
+          consequence: (function_declaration
+            name: (identifier)
+            parameters: (formal_parameters)
+            body: (statement_block)))))))
+
+==================
+A non-strict if clause accepts a direct function and a block with nested labels
+:language(js_script)
+==================
+if (ok) function a() {} else { outer: inner: function b() {} }
+
+---
+
+(script
+  (if_statement
+    condition: (identifier)
+    consequence: (function_declaration
+      name: (identifier)
+      parameters: (formal_parameters)
+      body: (statement_block))
+    alternative: (statement_block
+      (labelled_statement
+        label: (identifier)
+        body: (labelled_statement
+          label: (identifier)
+          body: (function_declaration
+            name: (identifier)
+            parameters: (formal_parameters)
+            body: (statement_block)))))))
 
 ==================
 An unbraced if body cannot start with async function on the same line
+:language(js_module)
 :error
 ==================
 if (cond) async /* gap */ function f() {}
@@ -477,47 +958,28 @@ if (cond) async /* gap */ function f() {}
 ---
 
 ==================
-Async generator parameters retain yield and await in a default initializer
-==================
-async function* f(p = yield await x) {}
-
----
-
-(module
-  (async_generator_declaration
-    name: (identifier)
-    parameters: (formal_parameters
-      (assignment_pattern left: (identifier)
-        right: (yield_expression argument: (await_expression argument: (identifier)))))
-    body: (statement_block)))
-
-==================
-A field initializer inherits Yield while a static block supplies Await
-==================
-function* g() { class C { x = yield v; static { await p; } } }
-
----
-
-(module
-  (generator_declaration name: (identifier) parameters: (formal_parameters)
-    body: (statement_block
-      (class_declaration name: (identifier) body: (class_body
-        (class_field name: (identifier) value: (yield_expression argument: (identifier)))
-        (class_static_block body: (statement_block
-          (expression_statement expression: (await_expression argument: (identifier))))))))))
-
-==================
-A static block does not inherit Return from an enclosing function
+An if consequence cannot be a labelled function declaration
+:language(js_script)
 :error
 ==================
-function f() { class C { static { return; } } }
+if (ok) l: function f() {}
 
 ---
 
 ==================
-An async arrow head cannot use its enclosing generator's yield parameter
+An else clause cannot be a labelled function declaration
+:language(js_script)
 :error
 ==================
-function* g() { const f = async (p = yield x) => p; }
+if (ok) {} else l: function f() {}
+
+---
+
+==================
+A strict if clause excludes a function declaration
+:language(js_script)
+:error
+==================
+"use strict"; if (ok) function a() {}
 
 ---

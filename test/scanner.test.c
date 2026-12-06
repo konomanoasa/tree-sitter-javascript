@@ -58,7 +58,15 @@ init_mock_lexer(struct MockLexer *mock, const int32_t *input, size_t length) {
   };
 }
 
+#ifdef TEST_SCRIPT
+#include "../js_script/src/scanner.c"
+#define scanner_create tree_sitter_js_script_external_scanner_create
+#define scanner_destroy tree_sitter_js_script_external_scanner_destroy
+#else
 #include "../src/scanner.c"
+#define scanner_create tree_sitter_js_module_external_scanner_create
+#define scanner_destroy tree_sitter_js_module_external_scanner_destroy
+#endif
 
 static bool scan_one(
   void *state,
@@ -70,11 +78,7 @@ static bool scan_one(
   bool valid[TOKEN_COUNT] = {false};
   valid[token] = true;
   init_mock_lexer(mock, input, length);
-  return tree_sitter_javascript_external_scanner_scan(
-    state,
-    &mock->lexer,
-    valid
-  );
+  return scan(state, &mock->lexer, valid);
 }
 
 static void test_restoring_regexp_mode_preserves_lookahead_and_raw_nul(void) {
@@ -83,27 +87,72 @@ static void test_restoring_regexp_mode_preserves_lookahead_and_raw_nul(void) {
   const int32_t nul[] = {0};
   const int32_t close[] = {'/', 'v'};
   char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
-  void *state = tree_sitter_javascript_external_scanner_create();
+  void *state = scanner_create();
   assert(state);
   assert(scan_one(state, &mock, pattern, COUNT(pattern), RX_OPEN_V));
   assert(mock.mark == 1 && mock.offset == COUNT(pattern));
-  unsigned length =
-    tree_sitter_javascript_external_scanner_serialize(state, buffer);
+  unsigned length = serialize(state, buffer);
   assert(
     length == 6 && buffer[0] == REGEXP_V && buffer[1] == 1 && buffer[2] == 1
   );
-  tree_sitter_javascript_external_scanner_destroy(state);
-  state = tree_sitter_javascript_external_scanner_create();
+  scanner_destroy(state);
+  state = scanner_create();
   assert(state);
-  tree_sitter_javascript_external_scanner_deserialize(state, buffer, length);
+  deserialize(state, buffer, length);
   assert(!scan_one(state, &mock, NULL, 0, RX_NUL));
   assert(scan_one(state, &mock, nul, COUNT(nul), RX_NUL) && mock.offset == 1);
   assert(
     scan_one(state, &mock, close, COUNT(close), RX_CLOSE_WITH_FLAGS) &&
     mock.offset == 1
   );
-  assert(tree_sitter_javascript_external_scanner_serialize(state, buffer) == 0);
-  tree_sitter_javascript_external_scanner_destroy(state);
+  assert(serialize(state, buffer) == 0);
+  scanner_destroy(state);
+}
+
+static void test_recovery_only_supplies_an_unambiguous_regexp_delimiter(void) {
+  const struct {
+    int32_t pattern[6];
+    bool recover;
+  } cases[] = {
+    {{'/', '(', 'a', 'b', '/', 'u'}, true},
+    {{'/', '\\', '/', 'b', '/', 'u'}, false},
+    {{'/', '[', '/', ']', '/', 'u'}, false},
+  };
+  const int32_t close[] = {'/', 'u'};
+  bool all[TOKEN_COUNT];
+  for (size_t i = 0; i < COUNT(all); ++i) all[i] = true;
+  for (size_t i = 0; i < COUNT(cases); ++i) {
+    struct MockLexer mock;
+    ScannerState initial = {0}, restored;
+    char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+    assert(scan_one(
+      &initial,
+      &mock,
+      cases[i].pattern,
+      COUNT(cases[i].pattern),
+      RX_OPEN_U
+    ));
+    unsigned length = serialize(&initial, buffer);
+    deserialize(&restored, buffer, length);
+    init_mock_lexer(&mock, close, COUNT(close));
+    assert(scan(&restored, &mock.lexer, all) == cases[i].recover);
+    if (!cases[i].recover)
+      assert(
+        scan_one(&restored, &mock, close, COUNT(close), RX_CLOSE_WITH_FLAGS)
+      );
+    assert(mock.lexer.result_symbol == RX_CLOSE_WITH_FLAGS && mock.offset == 1);
+    assert(serialize(&restored, buffer) == 0);
+  }
+}
+
+static void test_regexp_set_characters_stop_at_raw_line_terminators(void) {
+  const int32_t terminators[] = {'\n', '\r', 0x2028, 0x2029};
+  ScannerState state = {.regexp = {.mode = REGEXP_V}};
+  struct MockLexer mock;
+  for (size_t i = 0; i < COUNT(terminators); ++i)
+    assert(
+      !scan_one(&state, &mock, &terminators[i], 1, CLASS_SET_RAW_CHARACTER)
+    );
 }
 
 static void test_rejected_tokens_preserve_the_previous_line_break(void) {
@@ -112,26 +161,21 @@ static void test_rejected_tokens_preserve_the_previous_line_break(void) {
   const int32_t broken_comment[] = {'/', '*', '\n'};
   const int32_t next[] = {'x'};
   char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
-  void *state = tree_sitter_javascript_external_scanner_create();
+  void *state = scanner_create();
   assert(state);
   assert(
     !scan_one(state, &mock, broken_comment, COUNT(broken_comment), COMMENT)
   );
-  assert(tree_sitter_javascript_external_scanner_serialize(state, buffer) == 0);
+  assert(serialize(state, buffer) == 0);
   assert(scan_one(state, &mock, whitespace, COUNT(whitespace), WHITESPACE));
-  unsigned length =
-    tree_sitter_javascript_external_scanner_serialize(state, buffer);
+  unsigned length = serialize(state, buffer);
   assert(length == 6 && buffer[1] == 2);
-  tree_sitter_javascript_external_scanner_deserialize(state, buffer, length);
+  deserialize(state, buffer, length);
   assert(!scan_one(state, &mock, next, COUNT(next), RESTRICTED_OPERAND));
   assert(scan_one(state, &mock, next, COUNT(next), ASI) && mock.mark == 0);
-  tree_sitter_javascript_external_scanner_deserialize(
-    state,
-    buffer,
-    length - 1
-  );
-  assert(tree_sitter_javascript_external_scanner_serialize(state, buffer) == 0);
-  tree_sitter_javascript_external_scanner_destroy(state);
+  deserialize(state, buffer, length - 1);
+  assert(serialize(state, buffer) == 0);
+  scanner_destroy(state);
 }
 
 static void test_a_template_escape_needs_a_character_after_the_backslash(void) {
@@ -144,9 +188,7 @@ static void test_a_template_escape_needs_a_character_after_the_backslash(void) {
   ScannerState state = {0};
   struct MockLexer mock;
   init_mock_lexer(&mock, backslash, COUNT(backslash));
-  assert(
-    !tree_sitter_javascript_external_scanner_scan(&state, &mock.lexer, valid)
-  );
+  assert(!scan(&state, &mock.lexer, valid));
 }
 
 static void test_layout_before_new_target_reads_only_the_next_character(void) {
@@ -164,27 +206,19 @@ static void test_layout_before_new_target_reads_only_the_next_character(void) {
   ScannerState state = {0};
   struct MockLexer mock;
   init_mock_lexer(&mock, space, COUNT(space));
-  assert(
-    tree_sitter_javascript_external_scanner_scan(&state, &mock.lexer, valid)
-  );
+  assert(scan(&state, &mock.lexer, valid));
   assert(
     mock.lexer.result_symbol == WHITESPACE && mock.mark == 1 && mock.offset == 1
   );
   init_mock_lexer(&mock, comment, COUNT(comment));
-  assert(
-    tree_sitter_javascript_external_scanner_scan(&state, &mock.lexer, valid)
-  );
+  assert(scan(&state, &mock.lexer, valid));
   assert(
     mock.lexer.result_symbol == COMMENT && mock.mark == 4 && mock.offset == 4
   );
   init_mock_lexer(&mock, fraction, COUNT(fraction));
-  assert(
-    !tree_sitter_javascript_external_scanner_scan(&state, &mock.lexer, valid)
-  );
+  assert(!scan(&state, &mock.lexer, valid));
   init_mock_lexer(&mock, sign, COUNT(sign));
-  assert(
-    !tree_sitter_javascript_external_scanner_scan(&state, &mock.lexer, valid)
-  );
+  assert(!scan(&state, &mock.lexer, valid));
 }
 
 static void test_fixed_unicode_digits_stop_before_the_next_escape(void) {
@@ -195,11 +229,35 @@ static void test_fixed_unicode_digits_stop_before_the_next_escape(void) {
   assert(mock.lexer.result_symbol == HEX4_DIGITS && mock.offset == 4);
 }
 
+#ifdef TEST_SCRIPT
+static void test_function_directive_scope_survives_serialization(void) {
+  struct MockLexer mock;
+  const int32_t directive[] =
+    {'"', 'u', 's', 'e', ' ', 's', 't', 'r', 'i', 'c', 't', '"', ';'};
+  const int32_t close[] = {'}'};
+  ScannerState state = {0};
+  char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  assert(scan_one(&state, &mock, directive, COUNT(directive), DIRECTIVE_SCOPE));
+  assert(state.strict_depth == 1 && mock.mark == 0);
+  unsigned length = serialize(&state, buffer);
+  state = (ScannerState){0};
+  deserialize(&state, buffer, length);
+  assert(state.strict_depth == 1);
+  assert(scan_one(&state, &mock, close, COUNT(close), SCOPE_END));
+  assert(state.strict_depth == 0);
+}
+#endif
+
 int main(void) {
   test_a_template_escape_needs_a_character_after_the_backslash();
   test_fixed_unicode_digits_stop_before_the_next_escape();
+#ifdef TEST_SCRIPT
+  test_function_directive_scope_survives_serialization();
+#endif
   test_layout_before_new_target_reads_only_the_next_character();
   test_restoring_regexp_mode_preserves_lookahead_and_raw_nul();
+  test_recovery_only_supplies_an_unambiguous_regexp_delimiter();
+  test_regexp_set_characters_stop_at_raw_line_terminators();
   test_rejected_tokens_preserve_the_previous_line_break();
   return 0;
 }

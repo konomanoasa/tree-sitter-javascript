@@ -3,13 +3,17 @@ import { fileURLToPath } from "node:url";
 import load from "node-gyp-build";
 
 const binding = load(fileURLToPath(new URL("../..", import.meta.url)));
-binding.nodeTypeInfo = JSON.parse(
-  readFileSync(new URL("../../src/node-types.json", import.meta.url), "utf8"),
-);
+function read(path) {
+  return readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+}
 
-binding.HIGHLIGHTS_QUERY = readFileSync(
-  new URL("../../queries/highlights.scm", import.meta.url),
-  "utf8",
-);
+const common = read("common/queries/highlights.scm");
+function language(name, path) {
+  const result = binding[name];
+  result.nodeTypeInfo = JSON.parse(read(`${path}/src/node-types.json`));
+  result.HIGHLIGHTS_QUERY = common + read(`${path}/queries/highlights.scm`);
+  return result;
+}
 
-export default binding;
+export const js_module = language("js_module", ".");
+export const js_script = language("js_script", "js_script");

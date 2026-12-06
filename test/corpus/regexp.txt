@@ -1,5 +1,6 @@
 ==================
 The slash inside a character class belongs to the pattern
+:language(js_module)
 ==================
 /[/]/.test(s);
 
@@ -17,12 +18,15 @@ The slash inside a character class belongs to the pattern
                   (regex_character_class
                     (regex_nonempty_class_ranges
                       (regex_class_atom
-                        (regex_class_atom_no_dash (regex_source_character))))))))))
+                        (regex_class_atom_no_dash
+                          (regex_source_character))))))))))
         property: (identifier))
-      arguments: (arguments (identifier)))))
+      arguments: (arguments
+        (identifier)))))
 
 ==================
 An Annex B identity escape belongs to an ordinary pattern
+:language(js_module)
 ==================
 /\q/;
 
@@ -43,6 +47,7 @@ An Annex B identity escape belongs to an ordinary pattern
 
 ==================
 Unicode mode disallows an identity escape of q
+:language(js_module)
 :error
 ==================
 /\q/u;
@@ -50,23 +55,8 @@ Unicode mode disallows an identity escape of q
 ---
 
 ==================
-A Unicode pattern retains its flag
-==================
-/a/u;
-
----
-
-(module
-  (expression_statement
-    expression: (regex_literal
-      pattern: (regex_pattern
-        (regex_alternative
-          (regex_term
-            operand: (regex_atom (regex_pattern_character (regex_source_character))))))
-      flags: (regex_flags))))
-
-==================
 The v flag selects intersection between set operands
+:language(js_module)
 ==================
 /[a&&b]/v;
 
@@ -83,13 +73,35 @@ The v flag selects intersection between set operands
                 (regex_class_set_expression
                   (regex_class_intersection
                     (regex_class_set_operand
-                      (regex_class_set_character (regex_source_character)))
+                      (regex_class_set_character
+                        (regex_source_character)))
                     (regex_class_set_operand
-                      (regex_class_set_character (regex_source_character))))))))))
+                      (regex_class_set_character
+                        (regex_source_character))))))))))
+      flags: (regex_flags))))
+
+==================
+A Unicode pattern retains its flag
+:language(js_module)
+==================
+/a/u;
+
+---
+
+(module
+  (expression_statement
+    expression: (regex_literal
+      pattern: (regex_pattern
+        (regex_alternative
+          (regex_term
+            operand: (regex_atom
+              (regex_pattern_character
+                (regex_source_character))))))
       flags: (regex_flags))))
 
 ==================
 Unicode and Unicode Sets flags exclude each other
+:language(js_module)
 :error
 ==================
 /x/uv;
@@ -98,6 +110,7 @@ Unicode and Unicode Sets flags exclude each other
 
 ==================
 Flags cannot repeat
+:language(js_module)
 :error
 ==================
 /x/gg;
@@ -106,6 +119,7 @@ Flags cannot repeat
 
 ==================
 A raw line terminator ends the lexical goal
+:language(js_module)
 :error
 ==================
 /x
@@ -115,6 +129,7 @@ A raw line terminator ends the lexical goal
 
 ==================
 A complete quantifier at the start of an ordinary pattern requires an operand
+:language(js_module)
 :error
 ==================
 /{2}/;
@@ -123,6 +138,7 @@ A complete quantifier at the start of an ordinary pattern requires an operand
 
 ==================
 A modifier group preserves its body when both modifier lists are empty
+:language(js_module)
 ==================
 /(?-:x)/v;
 
@@ -139,5 +155,6 @@ A modifier group preserves its body when both modifier lists are empty
                 (regex_alternative
                   (regex_term
                     operand: (regex_atom
-                      (regex_pattern_character (regex_source_character))))))))))
+                      (regex_pattern_character
+                        (regex_source_character))))))))))
       flags: (regex_flags))))

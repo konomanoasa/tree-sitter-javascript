@@ -1,5 +1,37 @@
 ==================
+CommonJS-looking calls remain ordinary calls
+:language(js_module)
+==================
+require("m");
+
+---
+
+(module
+  (expression_statement
+    expression: (call_expression
+      function: (identifier)
+      arguments: (arguments
+        (string
+          (string_content))))))
+
+==================
+Script reads await as the left operand of addition
+:language(js_script)
+==================
+await + 1;
+
+---
+
+(script
+  (expression_statement
+    expression: (binary_expression
+      left: (identifier)
+      right: (number
+        (decimal_digits)))))
+
+==================
 An empty module has no items
+:language(js_module)
 ==================
 
 ---
@@ -7,48 +39,63 @@ An empty module has no items
 (module)
 
 ==================
-An empty export clause belongs to its declaration
+An empty Script has no statements
+:language(js_script)
 ==================
-export {};
+
 
 ---
 
-(module
-  (export_declaration
-    clause: (named_exports)))
+(script)
 
 ==================
-Imported and exported aliases keep their names
+A Script HTML comment is invalid in a module
+:language(js_module)
+:error
 ==================
-import { x as y } from "m"; export { y as z };
+<!-- x
 
 ---
 
-(module
-  (import_declaration
-    clause: (import_clause
-      (named_imports (import_specifier name: (identifier) alias: (identifier))))
-    source: (string (string_content)))
-  (export_declaration
-    clause: (named_exports
-      (export_specifier name: (identifier) alias: (identifier)))))
-
 ==================
-Import attributes continue across a line terminator
+TypeScript annotations are outside the module grammar
+:language(js_module)
+:error
 ==================
-import "m"
-with { type: "json" };
+const x: number = 1;
 
 ---
 
-(module
-  (import_declaration
-    source: (string (string_content))
-    attributes: (import_attributes
-      (import_attribute key: (identifier) value: (string (string_content))))))
+==================
+JSX elements are outside the module grammar
+:language(js_module)
+:error
+==================
+const el = <X/>;
+
+---
+
+==================
+A declaration keyword cannot be a prefix of an escaped identifier
+:language(js_module)
+:error
+==================
+export const\u0078 = 1;
+
+---
+
+==================
+A Script block cannot return
+:language(js_script)
+:error
+==================
+{ return 1; }
+
+---
 
 ==================
 Export default permits an anonymous async declaration
+:language(js_module)
 ==================
 export default async function(){}
 
@@ -61,64 +108,8 @@ export default async function(){}
       body: (statement_block))))
 
 ==================
-Top-level await wraps a dynamic import call
-==================
-await import("m");
-
----
-
-(module
-  (expression_statement
-    expression: (await_expression
-      argument: (import_call source: (string (string_content))))))
-
-==================
-CommonJS-looking calls remain ordinary calls
-==================
-require("m");
-
----
-
-(module
-  (expression_statement
-    expression: (call_expression
-      function: (identifier)
-      arguments: (arguments (string (string_content))))))
-
-==================
-A Script HTML comment is invalid in a module
-:error
-==================
-<!-- x
-
----
-
-==================
-TypeScript annotations are outside the module grammar
-:error
-==================
-const x: number = 1;
-
----
-
-==================
-JSX elements are outside the module grammar
-:error
-==================
-const el = <X/>;
-
----
-
-==================
-A local export requires an identifier reference for its original name
-:error
-==================
-export { default as local };
-
----
-
-==================
 A re-export allows string names among identifier references
+:language(js_module)
 ==================
 export { x, "external" as name, y } from 'm';
 
@@ -127,26 +118,147 @@ export { x, "external" as name, y } from 'm';
 (module
   (export_declaration
     clause: (named_exports
-      (export_specifier name: (identifier))
-      (export_specifier name: (string (string_content)) alias: (identifier))
-      (export_specifier name: (identifier)))
-    source: (string (string_content))))
+      (export_specifier
+        name: (identifier))
+      (export_specifier
+        name: (string
+          (string_content))
+        alias: (identifier))
+      (export_specifier
+        name: (identifier)))
+    source: (string
+      (string_content))))
 
 ==================
 An escaped spelling of from starts a statement after an export clause
+:language(js_module)
 ==================
 export {}
 fr\u006fm;
 
 ---
 
-(module (export_declaration clause: (named_exports))
-  (expression_statement expression: (identifier)))
+(module
+  (export_declaration
+    clause: (named_exports))
+  (expression_statement
+    expression: (identifier)))
 
 ==================
-A declaration keyword cannot be a prefix of an escaped identifier
+An empty export clause belongs to its declaration
+:language(js_module)
+==================
+export {};
+
+---
+
+(module
+  (export_declaration
+    clause: (named_exports)))
+
+==================
+Script rejects an export declaration
+:language(js_script)
 :error
 ==================
-export const\u0078 = 1;
+export {};
+
+---
+
+==================
+A local export requires an identifier reference for its original name
+:language(js_module)
+:error
+==================
+export { default as local };
+
+---
+
+==================
+Imported and exported aliases keep their names
+:language(js_module)
+==================
+import { x as y } from "m"; export { y as z };
+
+---
+
+(module
+  (import_declaration
+    clause: (import_clause
+      (named_imports
+        (import_specifier
+          name: (identifier)
+          alias: (identifier))))
+    source: (string
+      (string_content)))
+  (export_declaration
+    clause: (named_exports
+      (export_specifier
+        name: (identifier)
+        alias: (identifier)))))
+
+==================
+Import attributes continue across a line terminator
+:language(js_module)
+==================
+import "m"
+with { type: "json" };
+
+---
+
+(module
+  (import_declaration
+    source: (string
+      (string_content))
+    attributes: (import_attributes
+      (import_attribute
+        key: (identifier)
+        value: (string
+          (string_content))))))
+
+==================
+Top-level await wraps a dynamic import call
+:language(js_module)
+==================
+await import("m");
+
+---
+
+(module
+  (expression_statement
+    expression: (await_expression
+      argument: (import_call
+        source: (string
+          (string_content))))))
+
+==================
+Script accepts dynamic import
+:language(js_script)
+==================
+import("m");
+
+---
+
+(script
+  (expression_statement
+    expression: (import_call
+      source: (string
+        (string_content)))))
+
+==================
+Script rejects an import declaration
+:language(js_script)
+:error
+==================
+import "m";
+
+---
+
+==================
+Script rejects import.meta inside a function
+:language(js_script)
+:error
+==================
+function f() { return import.meta; }
 
 ---

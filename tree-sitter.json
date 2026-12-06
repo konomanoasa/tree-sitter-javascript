@@ -2,20 +2,43 @@
   "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
   "grammars": [
     {
-      "name": "javascript",
-      "title": "JavaScript",
+      "name": "js_module",
+      "title": "JavaScript (Module)",
       "scope": "source.js",
       "path": ".",
-      "file-types": ["js", "mjs"],
-      "injection-regex": "^(javascript|js|ecmascript)$",
-      "highlights": "queries/highlights.scm",
-      "external-files": ["src/tokens.h", "src/tokens.json", "unicode/identifiers.js", "unicode/properties.json", "unicode/ranges.js"]
+      "file-types": ["js"],
+      "highlights": ["common/queries/highlights.scm", "queries/highlights.scm"],
+      "external-files": [
+        "common/grammar.js",
+        "common/scanner.h",
+        "common/tokens.json",
+        "src/tokens.h",
+        "unicode/identifiers.js",
+        "unicode/properties.json",
+        "unicode/ranges.js"
+      ]
+    },
+    {
+      "name": "js_script",
+      "title": "JavaScript (Script)",
+      "scope": "source.js.script",
+      "path": "js_script",
+      "highlights": ["common/queries/highlights.scm", "js_script/queries/highlights.scm"],
+      "external-files": [
+        "common/grammar.js",
+        "common/scanner.h",
+        "common/tokens.json",
+        "js_script/src/tokens.h",
+        "unicode/identifiers.js",
+        "unicode/properties.json",
+        "unicode/ranges.js"
+      ]
     }
   ],
   "metadata": {
     "version": "0.2.0",
     "license": "MIT",
-    "description": "Tree-sitter grammar for JavaScript.",
+    "description": "Tree-sitter grammars for JavaScript.",
     "links": {
       "repository": "https://github.com/konomanoasa/tree-sitter-javascript"
     }

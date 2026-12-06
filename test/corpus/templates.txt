@@ -1,21 +1,6 @@
 ==================
-Nested template substitutions own their closing braces
-==================
-`a${`b${x}`}`;
-
----
-
-(module
-  (expression_statement
-    expression: (template_string
-      (template_content)
-      (template_substitution
-        expression: (template_string
-          (template_content)
-          (template_substitution expression: (identifier)))))))
-
-==================
 An invalid escape is represented in a tagged template
+:language(js_module)
 ==================
 tag`\uZ`;
 
@@ -25,30 +10,18 @@ tag`\uZ`;
   (expression_statement
     expression: (tagged_template
       tag: (identifier)
-      template: (template_string (invalid_escape_sequence) (template_content)))))
-
-==================
-An invalid escape rejects an untagged template
-:error
-==================
-`\uZ`;
-
----
-
-==================
-An unfinished substitution uses standard recovery
-:error
-==================
-`x${a;
-
----
+      template: (template_string
+        (invalid_escape_sequence)
+        (template_content)))))
 
 ==================
 A tagged template keeps all digits of each invalid escape
+:language(js_module)
 :cst
 ==================
 t`\09\u{110000ff}`;
 ---
+
 0:0  - 0:19   module
 0:0  - 0:19     expression_statement
 0:0  - 0:18       expression: tagged_template
@@ -62,7 +35,26 @@ t`\09\u{110000ff}`;
 0:18 - 0:19       ";"
 
 ==================
+Nested template substitutions own their closing braces
+:language(js_module)
+==================
+`a${`b${x}`}`;
+
+---
+
+(module
+  (expression_statement
+    expression: (template_string
+      (template_content)
+      (template_substitution
+        expression: (template_string
+          (template_content)
+          (template_substitution
+            expression: (identifier)))))))
+
+==================
 Unicode escapes next to substitutions keep the escape braces inside the template text
+:language(js_module)
 ==================
 `\u{10FFFF}${x}\uD800`; t`\u{0000}\u{}${y}`;
 
@@ -87,3 +79,21 @@ Unicode escapes next to substitutions keep the escape braces inside the template
         (template_content)
         (template_substitution
           expression: (identifier))))))
+
+==================
+An invalid escape rejects an untagged template
+:language(js_module)
+:error
+==================
+`\uZ`;
+
+---
+
+==================
+An unfinished substitution uses standard recovery
+:language(js_module)
+:error
+==================
+`x${a;
+
+---

@@ -1,7 +1,7 @@
 [project]
 name = "konomanoasa-tree-sitter-javascript"
 version = "0.2.0"
-description = "Tree-sitter grammar for JavaScript."
+description = "Tree-sitter grammars for JavaScript."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "LICENSE-UNICODE"]
@@ -26,15 +26,24 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 include-package-data = false
-packages = ["tree_sitter_javascript", "tree_sitter_javascript.queries"]
+packages = [
+    "tree_sitter_javascript",
+    "tree_sitter_javascript.queries",
+    "tree_sitter_javascript.queries.common",
+    "tree_sitter_javascript.queries.script",
+]
 
 [tool.setuptools.package-dir]
 tree_sitter_javascript = "bindings/python"
 "tree_sitter_javascript.queries" = "queries"
+"tree_sitter_javascript.queries.common" = "common/queries"
+"tree_sitter_javascript.queries.script" = "js_script/queries"
 
 [tool.setuptools.package-data]
 tree_sitter_javascript = ["*.pyi", "py.typed"]
 "tree_sitter_javascript.queries" = ["*.scm"]
+"tree_sitter_javascript.queries.common" = ["*.scm"]
+"tree_sitter_javascript.queries.script" = ["*.scm"]
 
 [tool.poe]
 executor.type = "simple"
@@ -66,6 +75,12 @@ cache-keys = [
     { file = "LICENSE-UNICODE" },
     { file = "README.md" },
     { file = "bindings/python/*" },
+    { file = "common/*.h" },
+    { file = "common/queries/*.scm" },
+    { file = "js_script/queries/*.scm" },
+    { file = "js_script/src/*.c" },
+    { file = "js_script/src/*.h" },
+    { file = "js_script/src/tree_sitter/*.h" },
     { file = "pyproject.toml" },
     { file = "queries/*.scm" },
     { file = "setup.py" },

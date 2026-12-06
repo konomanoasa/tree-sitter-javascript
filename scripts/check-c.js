@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { root, tokenName } from "./tree-sitter.js";
+import { grammars, root, tokenName } from "./tree-sitter.js";
 
 const [mode, ...extra] = process.argv.slice(2);
 if (
@@ -16,14 +16,14 @@ if (
 const llvm = process.platform === "darwin" ? "/opt/homebrew/opt/llvm/bin/" : "";
 const clang = process.env.CC ?? `${llvm}clang`;
 const warnings = ["-Wall", "-Wextra", "-Werror", "-pedantic"];
-const scanner = "src/scanner.c";
+const scanners = grammars.map(({ path }) => join(path, "src", "scanner.c"));
 const contract = "test/scanner.test.c";
-const sources = [scanner, contract];
+const sources = [...scanners, "common/scanner.h", contract];
 const options = Object.freeze({ cwd: root, stdio: "inherit" });
 
-function checkTokenOrder(directory) {
+function checkExternalTokenOrder(directory, src) {
   const grammar = JSON.parse(
-    readFileSync(join(root, "src/grammar.json"), "utf8"),
+    readFileSync(join(root, src, "grammar.json"), "utf8"),
   );
   const assertions = grammar.externals.map(
     (token, index) =>
@@ -36,12 +36,12 @@ function checkTokenOrder(directory) {
   writeFileSync(path, ['#include "tokens.h"', ...assertions, ""].join("\n"));
   execFileSync(
     clang,
-    ["-std=c99", ...warnings, "-Isrc", "-fsyntax-only", path],
+    ["-std=c99", ...warnings, `-I${src}`, "-fsyntax-only", path],
     options,
   );
 }
 
-function checkAllocator(directory) {
+function checkAllocatorSymbols(directory, scanner) {
   const object = join(directory, "scanner.o");
   execFileSync(
     clang,
@@ -85,7 +85,7 @@ function main() {
           ["--log=error", "--tweaks=", `--check=${source}`],
           options,
         );
-      checkAllocator(directory);
+      for (const scanner of scanners) checkAllocatorSymbols(directory, scanner);
       execFileSync(
         `${llvm}clang-format`,
         ["--dry-run", "--Werror", ...sources],
@@ -93,7 +93,8 @@ function main() {
       );
       return;
     }
-    checkTokenOrder(directory);
+    for (const { path } of grammars)
+      checkExternalTokenOrder(directory, join(path, "src"));
     const sanitizer =
       mode === "--sanitize"
         ? [
@@ -109,22 +110,24 @@ function main() {
       process.platform === "win32" ? "scanner.exe" : "scanner",
     );
     for (const standard of ["c99", "c17"])
-      for (const allocator of [[], ["-DTREE_SITTER_REUSE_ALLOCATOR"]]) {
-        execFileSync(
-          clang,
-          [
-            `-std=${standard}`,
-            ...warnings,
-            ...sanitizer,
-            ...allocator,
-            contract,
-            "-o",
-            binary,
-          ],
-          options,
-        );
-        execFileSync(binary, [], options);
-      }
+      for (const allocator of [[], ["-DTREE_SITTER_REUSE_ALLOCATOR"]])
+        for (const language of [[], ["-DTEST_SCRIPT"]]) {
+          execFileSync(
+            clang,
+            [
+              `-std=${standard}`,
+              ...warnings,
+              ...sanitizer,
+              ...allocator,
+              ...language,
+              contract,
+              "-o",
+              binary,
+            ],
+            options,
+          );
+          execFileSync(binary, [], options);
+        }
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

@@ -1,5 +1,6 @@
 ==================
 Multiplication binds more tightly than addition
+:language(js_module)
 ==================
 a + b * c;
 
@@ -9,10 +10,29 @@ a + b * c;
   (expression_statement
     expression: (binary_expression
       left: (identifier)
-      right: (binary_expression left: (identifier) right: (identifier)))))
+      right: (binary_expression
+        left: (identifier)
+        right: (identifier)))))
+
+==================
+Division associates to the left
+:language(js_module)
+==================
+a / b / c;
+
+---
+
+(module
+  (expression_statement
+    expression: (binary_expression
+      left: (binary_expression
+        left: (identifier)
+        right: (identifier))
+      right: (identifier))))
 
 ==================
 Assignment associates to the right
+:language(js_module)
 ==================
 a = b = c;
 
@@ -22,10 +42,94 @@ a = b = c;
   (expression_statement
     expression: (assignment_expression
       left: (identifier)
-      right: (assignment_expression left: (identifier) right: (identifier)))))
+      right: (assignment_expression
+        left: (identifier)
+        right: (identifier)))))
+
+==================
+Non-strict assignments and updates retain their call targets
+:language(js_script)
+==================
+f() = 1; (a()) += b; f()++; --g()();
+
+---
+
+(script
+  (expression_statement
+    expression: (assignment_expression
+      left: (call_expression
+        function: (identifier)
+        arguments: (arguments))
+      right: (number
+        (decimal_digits))))
+  (expression_statement
+    expression: (assignment_expression
+      left: (parenthesized_expression
+        (call_expression
+          function: (identifier)
+          arguments: (arguments)))
+      right: (identifier)))
+  (expression_statement
+    expression: (update_expression
+      argument: (call_expression
+        function: (identifier)
+        arguments: (arguments))))
+  (expression_statement
+    expression: (update_expression
+      argument: (call_expression
+        function: (call_expression
+          function: (identifier)
+          arguments: (arguments))
+        arguments: (arguments)))))
+
+==================
+An object assignment rest property requires a simple target
+:language(js_module)
+:error
+==================
+({...{x}} = value);
+
+---
+
+==================
+Logical assignment requires a simple target even in a non-strict Script
+:language(js_script)
+:error
+==================
+f() ||= 1;
+
+---
+
+==================
+A constructor call cannot be an assignment target
+:language(js_script)
+:error
+==================
+new F() = 1;
+
+---
+
+==================
+A class method cannot assign to a function call
+:language(js_script)
+:error
+==================
+class C { m() { (f()) = 1; } }
+
+---
+
+==================
+A bare yield cannot be the array assignment target of a defaulted async parameter
+:language(js_script)
+:error
+==================
+function* g(){ async ([yield] = xs) => 0; }
+
+---
 
 ==================
 Parentheses allow logical OR on the right of coalescing
+:language(js_module)
 ==================
 a ?? (b || c);
 
@@ -36,10 +140,32 @@ a ?? (b || c);
     expression: (binary_expression
       left: (identifier)
       right: (parenthesized_expression
-        (binary_expression left: (identifier) right: (identifier))))))
+        (binary_expression
+          left: (identifier)
+          right: (identifier))))))
+
+==================
+A parenthesized optional chain can tag a template across a newline
+:language(js_module)
+==================
+(obj?.key)
+`x`;
+
+---
+
+(module
+  (expression_statement
+    expression: (tagged_template
+      tag: (parenthesized_expression
+        (member_expression
+          object: (identifier)
+          property: (identifier)))
+      template: (template_string
+        (template_content)))))
 
 ==================
 Unparenthesized coalescing and logical OR cannot mix
+:language(js_module)
 :error
 ==================
 a ?? b || c;
@@ -47,7 +173,17 @@ a ?? b || c;
 ---
 
 ==================
+An async arrow in Script cannot bind await in a parenthesized head
+:language(js_script)
+:error
+==================
+async (await) => 1;
+
+---
+
+==================
 An unparenthesized unary operand cannot precede exponentiation
+:language(js_module)
 :error
 ==================
 -x ** y;
@@ -55,7 +191,27 @@ An unparenthesized unary operand cannot precede exponentiation
 ---
 
 ==================
+A call to async inside a generator can take a yield expression
+:language(js_script)
+==================
+function* g(){ async(yield); }
+
+---
+
+(script
+  (generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement
+        expression: (call_expression
+          function: (identifier)
+          arguments: (arguments
+            (yield_expression)))))))
+
+==================
 Optional calls own arguments and computed members own indices
+:language(js_module)
 ==================
 a?.(b)[i];
 
@@ -66,11 +222,13 @@ a?.(b)[i];
     expression: (member_expression
       object: (call_expression
         function: (identifier)
-        arguments: (arguments (identifier)))
+        arguments: (arguments
+          (identifier)))
       property: (identifier))))
 
 ==================
 Arrays preserve omissions and object properties own their values
+:language(js_module)
 ==================
 [,{x: a}, ...rest];
 
@@ -79,24 +237,16 @@ Arrays preserve omissions and object properties own their values
 (module
   (expression_statement
     expression: (array
-      (object (property name: (identifier) value: (identifier)))
-      (spread_element argument: (identifier)))))
-
-==================
-Division associates to the left
-==================
-a / b / c;
-
----
-
-(module
-  (expression_statement
-    expression: (binary_expression
-      left: (binary_expression left: (identifier) right: (identifier))
-      right: (identifier))))
+      (object
+        (property
+          name: (identifier)
+          value: (identifier)))
+      (spread_element
+        argument: (identifier)))))
 
 ==================
 A decimal digit after question-dot starts a conditional branch
+:language(js_module)
 ==================
 a?.3:0;
 
@@ -106,39 +256,50 @@ a?.3:0;
   (expression_statement
     expression: (conditional_expression
       condition: (identifier)
-      consequence: (number (decimal_digits))
-      alternative: (number (decimal_digits)))))
+      consequence: (number
+        (decimal_digits))
+      alternative: (number
+        (decimal_digits)))))
 
 ==================
-An object assignment rest property requires a simple target
-:error
+A question mark before a decimal fraction continues a conditional after an update
+:language(js_module)
 ==================
-({...{x}} = value);
+x++
+?.5 : y;
 
 ---
 
+(module
+  (expression_statement
+    expression: (conditional_expression
+      condition: (update_expression
+        argument: (identifier))
+      consequence: (number
+        (decimal_digits))
+      alternative: (identifier))))
+
 ==================
 A doubled sign after a literal cannot split into binary and unary operators
+:language(js_module)
 :error
 ==================
 1+++value;
 
 ---
 
-
-
 ==================
-A decrement token cannot split across a parenthesized target and an index
+A word operator cannot be a prefix of an escaped identifier
+:language(js_module)
 :error
 ==================
-(x)--[y];
+value instanceof\u{54};
 
 ---
 
-
-
 ==================
 Whitespace separates binary plus from a prefix increment
+:language(js_module)
 ==================
 1 + ++x;
 
@@ -147,21 +308,41 @@ Whitespace separates binary plus from a prefix increment
 (module
   (expression_statement
     expression: (binary_expression
-      left: (number (decimal_digits))
-      right: (update_expression argument: (identifier)))))
+      left: (number
+        (decimal_digits))
+      right: (update_expression
+        argument: (identifier)))))
 
 ==================
-A private brand test cannot be the unparenthesized operand of a shift
+A decrement token cannot split across a parenthesized target and an index
+:language(js_module)
 :error
 ==================
-class C { #p; has(obj) { return 1 << #p in obj; } }
+(x)--[y];
 
 ---
 
+==================
+An optional call cannot be an update target
+:language(js_script)
+:error
+==================
+f?.()++;
 
+---
+
+==================
+Module rejects a call as an update operand
+:language(js_module)
+:error
+==================
+++f();
+
+---
 
 ==================
 A private brand test accepts a shift on its right and binds before equality
+:language(js_module)
 ==================
 class C { #p; has(obj) { return ready === #p in obj >> 1; } }
 
@@ -171,65 +352,115 @@ class C { #p; has(obj) { return ready === #p in obj >> 1; } }
   (class_declaration
     name: (identifier)
     body: (class_body
-      (class_field name: (private_identifier))
+      (class_field
+        name: (private_identifier))
       (method_definition
         name: (identifier)
-        parameters: (formal_parameters (identifier))
+        parameters: (formal_parameters
+          (identifier))
         body: (statement_block
           (return_statement
             argument: (binary_expression
               left: (identifier)
               right: (binary_expression
                 left: (private_identifier)
-                right: (binary_expression left: (identifier) right: (number (decimal_digits)))))))))))
+                right: (binary_expression
+                  left: (identifier)
+                  right: (number
+                    (decimal_digits)))))))))))
 
 ==================
-A question mark before a decimal fraction continues a conditional after an update
-==================
-x++
-?.5 : y;
-
----
-
-(module
-  (expression_statement expression: (conditional_expression
-    condition: (update_expression argument: (identifier))
-    consequence: (number (decimal_digits))
-    alternative: (identifier))))
-
-==================
-A newline before a template cannot terminate an optional chain to evade its tag restriction
+A private brand test cannot be the unparenthesized operand of a shift
+:language(js_module)
 :error
 ==================
-obj?.key
-`x`;
+class C { #p; has(obj) { return 1 << #p in obj; } }
 
 ---
 
 ==================
-A parenthesized optional chain can tag a template across a newline
+An ordinary function inside an async arrow default can refer to await
+:language(js_script)
 ==================
-(obj?.key)
-`x`;
+async (v = function() { return await; }) => v;
 
 ---
 
-(module
-  (expression_statement expression: (tagged_template
-    tag: (parenthesized_expression
-      (member_expression object: (identifier) property: (identifier)))
-    template: (template_string (template_content)))))
+(script
+  (expression_statement
+    expression: (arrow_function
+      parameters: (formal_parameters
+        (assignment_pattern
+          left: (identifier)
+          right: (function_expression
+            parameters: (formal_parameters)
+            body: (statement_block
+              (return_statement
+                argument: (identifier))))))
+      body: (identifier))))
 
 ==================
-A word operator cannot be a prefix of an escaped identifier
-:error
+A generator async arrow binds a bare yield and reads it in a default initializer
+:language(js_script)
 ==================
-value instanceof\u{54};
+function* g(){ async (yield, x = yield) => x; async ([yield]) => 0; }
 
 ---
+
+(script
+  (generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement
+        expression: (arrow_function
+          parameters: (formal_parameters
+            (identifier)
+            (assignment_pattern
+              left: (identifier)
+              right: (identifier)))
+          body: (identifier)))
+      (expression_statement
+        expression: (arrow_function
+          parameters: (formal_parameters
+            (array_pattern
+              (identifier)))
+          body: (number
+            (decimal_digits)))))))
+
+==================
+An async generator async arrow can bind bare yield after a colon or spread
+:language(js_script)
+==================
+async function* g(){ async ({key: yield}) => 0; async (...yield) => 0; }
+
+---
+
+(script
+  (async_generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement
+        expression: (arrow_function
+          parameters: (formal_parameters
+            (object_pattern
+              (pair_pattern
+                name: (identifier)
+                value: (identifier))))
+          body: (number
+            (decimal_digits))))
+      (expression_statement
+        expression: (arrow_function
+          parameters: (formal_parameters
+            (rest_pattern
+              argument: (identifier)))
+          body: (number
+            (decimal_digits)))))))
 
 ==================
 Layout can separate new.target where new also constructs a leading-dot fraction
+:language(js_module)
 ==================
 function f() {
   new . /* gap */
@@ -244,12 +475,55 @@ function f() {
     name: (identifier)
     parameters: (formal_parameters)
     body: (statement_block
-      (expression_statement expression: (meta_property (comment)))
       (expression_statement
-        expression: (new_expression constructor: (number (decimal_digits)))))))
+        expression: (meta_property
+          (comment)))
+      (expression_statement
+        expression: (new_expression
+          constructor: (number
+            (decimal_digits)))))))
+
+==================
+A generator permits a yield property key and a nested function's yield parameter in an async arrow head
+:language(js_script)
+==================
+function* g(){ async ({yield: x}, y = function(yield){}) => yield; }
+
+---
+
+(script
+  (generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement
+        expression: (arrow_function
+          parameters: (formal_parameters
+            (object_pattern
+              (pair_pattern
+                name: (identifier)
+                value: (identifier)))
+            (assignment_pattern
+              left: (identifier)
+              right: (function_expression
+                parameters: (formal_parameters
+                  (identifier))
+                body: (statement_block))))
+          body: (identifier))))))
+
+==================
+A newline before a template cannot terminate an optional chain to evade its tag restriction
+:language(js_module)
+:error
+==================
+obj?.key
+`x`;
+
+---
 
 ==================
 A line break inside new.target does not permit ASI after target
+:language(js_module)
 :error
 ==================
 function f() {
@@ -260,7 +534,71 @@ function f() {
 ---
 
 ==================
+Destructuring requires a simple target even in a non-strict Script
+:language(js_script)
+:error
+==================
+[f()] = xs;
+
+---
+
+==================
+A generator excludes an escaped yield binding in an async arrow head
+:language(js_script)
+:error
+==================
+function* g(){ async (yi\u0065ld) => 0; }
+
+---
+
+==================
+An async generator excludes a shorthand yield binding in an async arrow head
+:language(js_script)
+:error
+==================
+async function* g(){ async ({yield}) => 0; }
+
+---
+
+==================
+A generator excludes a defaulted shorthand yield binding in an async arrow head
+:language(js_script)
+:error
+==================
+function* g(){ async ({yield = 1}) => 0; }
+
+---
+
+==================
+A yield expression with an identifier operand cannot be reinterpreted as an async parameter default
+:language(js_script)
+:error
+==================
+function* g(){ async (x = yield y) => 0; }
+
+---
+
+==================
+An ordinary arrow nested in an async parameter default retains its generator binding restriction
+:language(js_script)
+:error
+==================
+function* g(){ async (x = (yield) => 0) => 0; }
+
+---
+
+==================
+A strict generator excludes bare yield in an async arrow parameter
+:language(js_script)
+:error
+==================
+function* g(){ "use strict"; async (yield) => 0; }
+
+---
+
+==================
 Layout after new and a dot cannot precede fraction digits
+:language(js_module)
 :error
 ==================
 function f() {

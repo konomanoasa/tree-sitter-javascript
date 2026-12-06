@@ -32,7 +32,7 @@ test("Python distribution metadata matches the configured grammar", {
   );
 });
 
-test("the sdist, wheel and npm archive install the language capsule, types and query in isolated environments", () => {
+test("the sdist, wheel and npm archive install both language capsules, types and queries in isolation", () => {
   const directory = mkdtempSync(join(tmpdir(), "python-dist-"));
   try {
     const [python, runtime] = JSON.parse(

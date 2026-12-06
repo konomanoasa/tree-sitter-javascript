@@ -3,53 +3,66 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import Parser from "tree-sitter";
-import javascript from "../bindings/node/index.js";
+import { js_module, js_script } from "../bindings/node/index.js";
 import { runTreeSitter } from "../scripts/tree-sitter.js";
-
-function createParser() {
-  const parser = new Parser();
-  parser.setLanguage(javascript);
-  return parser;
-}
-
-function point(source, index) {
-  const lines = source.slice(0, index).split("\n");
-  return { row: lines.length - 1, column: lines.at(-1)?.length ?? 0 };
-}
-
-function replace(tree, source, before, after) {
-  const startIndex = source.indexOf(before);
-  assert.notEqual(startIndex, -1, before);
-  const oldEndIndex = startIndex + before.length;
-  const newEndIndex = startIndex + after.length;
-  const next = source.slice(0, startIndex) + after + source.slice(oldEndIndex);
-  tree.edit({
-    startIndex,
-    oldEndIndex,
-    newEndIndex,
-    startPosition: point(source, startIndex),
-    oldEndPosition: point(source, oldEndIndex),
-    newEndPosition: point(next, newEndIndex),
-  });
-  return next;
-}
-
-function snapshot(node) {
-  return [
-    node.type,
-    node.isNamed,
-    node.isMissing,
-    node.startIndex,
-    node.endIndex,
-    node.children.map((child, index) => [
-      node.fieldNameForChild(index),
-      snapshot(child),
-    ]),
-  ];
-}
+import { createParser, replace, snapshot } from "./support/parse.js";
 
 const cases = [
+  {
+    language: js_script,
+    name: "An async arrow head follows edits to the enclosing generator marker",
+    initial: "function g() { async (yield) => 0; }",
+    edits: [
+      ["function g", "function* g", false],
+      ["(yield)", "(yi\\u0065ld)", true],
+      ["(yi\\u0065ld)", "(yield)", false],
+      ["(yield)", "({yield: x})", false],
+      ["{yield: x}", "{yield}", true],
+      ["function* g", "function g", false],
+    ],
+  },
+  {
+    language: js_script,
+    name: "Removing an empty if body makes the following labelled function its clause",
+    initial: "if (x); a: b: function f() {}",
+    edits: [
+      ["(x);", "(x)", true],
+      ["function f() {}", "f();", false],
+      ["(x)", "(x);", false],
+      ["f();", "function f() {}", false],
+    ],
+  },
+  {
+    language: js_script,
+    name: "A call target follows changes to its operator and enclosing directive",
+    initial: "function g() { f() += 1; } (h())++;",
+    edits: [
+      ["+=", "&&=", true],
+      ["&&=", "=", false],
+      ["{ f", '{"use strict"; f', true],
+      ['"use strict"; ', "", false],
+    ],
+  },
+  {
+    language: js_script,
+    name: "Editing a function directive reclassifies its earlier parameters and restores the outer scope",
+    initial: "function f(eval) { return eval; } with (obj) {}",
+    edits: [
+      ["{ return", '{"use strict"; return', true],
+      ['"use strict"', '("use strict")', false],
+      ['("use strict"); ', "", false],
+    ],
+  },
+  {
+    language: js_script,
+    name: "A Script directive changes legacy integer syntax in nested functions",
+    initial: "function f() { return 077; }",
+    edits: [
+      ["function", '"use strict"; function', true],
+      ["077", "0o77", false],
+      ['"use strict"; ', "", false],
+    ],
+  },
   {
     name: "Changing the function kind reparses an unchanged field initializer",
     initial: "async function f(){class C{x = await value;}}",
@@ -167,6 +180,14 @@ const cases = [
     ],
   },
   {
+    name: "Moving in from the middle to the final branch of a for initializer requires parentheses",
+    initial: "for (ok ? key in obj : alt; ; ) {}",
+    edits: [
+      ["key in obj : alt", "alt : key in obj", true],
+      [": key in obj", ": (key in obj)", false],
+    ],
+  },
+  {
     name: "Moving a line break across an index switches between postfix and prefix updates",
     initial: "function* f(){x[yield\n]++\ny;}",
     edits: [
@@ -174,6 +195,16 @@ const cases = [
       ["]\n++", "]++", true],
       ["]++", "\n]++", true],
       ["++y", "++\ny", false],
+    ],
+  },
+  {
+    name: "Editing a member access distinguishes a private property from a super property",
+    initial: "class C extends B { #p; m(i) { return super.default?.#p[i]; } }",
+    edits: [
+      ["super.default", "super.#p", true],
+      ["super.#p", "this.#p", false],
+      ["this.#p", "super[i]", false],
+      ["?.#p", "?.[i]", false],
     ],
   },
   {
@@ -195,8 +226,8 @@ const cases = [
 ];
 for (const entry of cases) {
   test(entry.name, () => {
-    const parser = createParser();
-    const reference = createParser();
+    const parser = createParser(entry.language);
+    const reference = createParser(entry.language);
     let source = entry.initial;
     let tree = parser.parse(source);
     assert.equal(tree.rootNode.hasError, false);
@@ -225,7 +256,7 @@ for (const entry of cases) {
 test("UTF-8 byte edits reclassify a hashbang terminator and a return keyword", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "javascript-byte-edits-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const input = join(directory, "module.mjs");
+  const input = join(directory, "module.js");
   function parse(source, edits) {
     writeFileSync(input, source);
     const result = runTreeSitter(["parse", input, ...edits], {
@@ -246,25 +277,27 @@ test("UTF-8 byte edits reclassify a hashbang terminator and a return keyword", (
 });
 
 test("A local function edit reuses unchanged declarations on both sides", () => {
-  const parser = createParser();
-  const source = Array.from(
-    { length: 100 },
-    (_, i) => `export function f${i}(){return ${i};}\n`,
-  ).join("");
-  const original = parser.parse(source);
-  const next = replace(original, source, "return 50", "return 51");
-  const edited = parser.parse(next, original);
-  for (const index of [10, 90]) {
-    const declaration = original.rootNode.namedChild(index)?.firstNamedChild;
-    assert.ok(declaration);
-    assert.equal(declaration.type, "function_declaration");
-    assert.equal(
-      edited.rootNode.namedChild(index)?.firstNamedChild?.id,
-      declaration.id,
+  for (const { language, prefix } of [
+    { language: js_module, prefix: "export " },
+    { language: js_script, prefix: "" },
+  ]) {
+    const parser = createParser(language);
+    const source = Array.from(
+      { length: 100 },
+      (_, i) => `${prefix}function f${i}(){return ${i};}\n`,
+    ).join("");
+    const original = parser.parse(source);
+    const next = replace(original, source, "return 50", "return 51");
+    const edited = parser.parse(next, original);
+    const before = original.rootNode.descendantsOfType("function_declaration");
+    const after = edited.rootNode.descendantsOfType("function_declaration");
+    for (const index of [10, 90]) {
+      assert.ok(before[index]);
+      assert.equal(after[index]?.id, before[index].id);
+    }
+    assert.deepEqual(
+      snapshot(edited.rootNode),
+      snapshot(createParser(language).parse(next).rootNode),
     );
   }
-  assert.deepEqual(
-    snapshot(edited.rootNode),
-    snapshot(createParser().parse(next).rootNode),
-  );
 });

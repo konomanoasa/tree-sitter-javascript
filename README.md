@@ -5,7 +5,8 @@
 [![npm](https://img.shields.io/npm/v/@konomanoasa/tree-sitter-javascript)](https://www.npmjs.com/package/@konomanoasa/tree-sitter-javascript)
 [![PyPI](https://img.shields.io/pypi/v/konomanoasa-tree-sitter-javascript)](https://pypi.org/project/konomanoasa-tree-sitter-javascript/)
 
-[Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammars for ECMAScript 2026.
+[Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammars for
+ECMAScript 2026.
 
 ## Installation
 

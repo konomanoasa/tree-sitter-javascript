@@ -21,14 +21,17 @@ setup(
                 "src/scanner.c",
             ],
             include_dirs=["src"],
-            depends=sorted(
-                path.as_posix()
-                for path in [
-                    *Path("src").rglob("*.h"),
-                    *Path("common").glob("*.h"),
-                    *Path("js_script/src").rglob("*.h"),
-                ]
-            ),
+            depends=[
+                "common/scanner.h",
+                "js_script/src/tokens.h",
+                "js_script/src/tree_sitter/alloc.h",
+                "js_script/src/tree_sitter/array.h",
+                "js_script/src/tree_sitter/parser.h",
+                "src/tokens.h",
+                "src/tree_sitter/alloc.h",
+                "src/tree_sitter/array.h",
+                "src/tree_sitter/parser.h",
+            ],
             extra_compile_args=["/std:c17", "/utf-8"]
             if sys.platform == "win32"
             else ["-std=c17"],

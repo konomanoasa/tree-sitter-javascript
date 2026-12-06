@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { js_module, js_script } from "../bindings/node/index.js";
 import { runTreeSitter } from "../scripts/tree-sitter.js";
-import { createParser, replace, snapshot } from "./support/parse.js";
+import { createParser, replace, snapshot } from "./support/parser.js";
 
 const cases = [
   {

@@ -146,26 +146,50 @@ function main(args) {
   const generatedRoot = mkdtempSync(join(tmpdir(), "javascript-generated-"));
   try {
     generateParsers(generatedRoot);
-    const versions = new Set();
-    for (const { name, path: grammarPath } of grammars) {
-      const directory = join(generatedRoot, grammarPath, "src");
-      const paths = listFiles(directory);
-      if (JSON.stringify(paths) !== JSON.stringify(generatedPaths))
-        throw new Error(`Unexpected generated file list: ${paths.join(", ")}`);
-      const stale = paths.filter((path) =>
-        different(join(directory, path), join(root, grammarPath, "src", path)),
-      );
-      if (stale.length)
-        throw new Error(
-          `Generated files are stale or missing: ${stale.join(", ")}. Run npm run generate.`,
-        );
-      versions.add(reportParserMetrics(name, join(generatedRoot, grammarPath)));
+
+    let failed = false;
+    const stale = [];
+    for (const grammar of grammars) {
+      const generatedDirectory = join(generatedRoot, grammar.path, "src");
+      const actualPaths = listFiles(generatedDirectory);
+      if (JSON.stringify(actualPaths) !== JSON.stringify(generatedPaths)) {
+        console.error(`${grammar.name}: generated file manifest differs.`);
+        console.error(`Expected:\n${generatedPaths.join("\n")}`);
+        console.error(`Actual:\n${actualPaths.join("\n")}`);
+        failed = true;
+      }
+      for (const path of generatedPaths) {
+        const generatedPath = join(generatedDirectory, path);
+        const repositoryPath = join(root, grammar.path, "src", path);
+        if (different(generatedPath, repositoryPath)) {
+          stale.push(relative(root, repositoryPath));
+        }
+      }
     }
-    if (versions.size !== 1)
-      throw new Error(
-        "Generated parsers use different Tree-sitter ABI versions.",
+    if (stale.length > 0) {
+      console.error("Generated parser files are stale or missing:");
+      for (const path of stale) console.error(`  ${path}`);
+      console.error("Run npm run generate and review the results.");
+      failed = true;
+    }
+
+    const languageVersions = new Map();
+    for (const grammar of grammars) {
+      languageVersions.set(
+        grammar.name,
+        reportParserMetrics(grammar.name, join(generatedRoot, grammar.path)),
       );
-    return 0;
+    }
+    if (new Set(languageVersions.values()).size !== 1) {
+      console.error(
+        "Generated parsers use different Tree-sitter ABI versions:",
+      );
+      for (const [name, version] of languageVersions) {
+        console.error(`  ${name}: ${version}`);
+      }
+      failed = true;
+    }
+    return failed ? 1 : 0;
   } finally {
     rmSync(generatedRoot, { recursive: true, force: true });
   }

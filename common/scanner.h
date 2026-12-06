@@ -272,7 +272,6 @@ static inline bool expects_pattern(const bool *valid) {
     expects_escaped_character(valid);
 }
 
-// Without a pattern token, only layout and shared punctuation fit a pattern.
 static inline bool expects_javascript(const bool *valid) {
   static const enum Token shared[] = {
     WHITESPACE,
@@ -680,7 +679,6 @@ static inline bool comment_tail(TSLexer *lexer, bool *newline) {
 
 enum { NEXT_EOF = -1, NEXT_OPERATOR = -2, NEXT_UPDATE = -3 };
 
-// Skips layout. A negative result means the input ended or an operator was consumed.
 static inline int32_t next_significant(TSLexer *lexer, bool *newline) {
   for (;;) {
     while (whitespace(lexer->lookahead)) {
@@ -772,7 +770,6 @@ static inline bool continuation(
   bool word,
   bool escaped
 ) {
-  // After get, set or static, any class element name can continue across a line break.
   if (
     valid[PRIVATE_IDENTIFIER] &&
     (word ||
@@ -787,7 +784,6 @@ static inline bool continuation(
     if (escaped) return false;
     if (!strcmp(token, "with")) return valid[WITH];
     if (!strcmp(token, "from")) return valid[FROM];
-    // The for headers that distinguish 'in' from 'instanceof' do not permit ASI.
     return (!strcmp(token, "in") || !strcmp(token, "instanceof")) &&
       valid[INSTANCEOF];
   }
@@ -798,7 +794,6 @@ static inline bool continuation(
     {"(", CALL},
     {"[", BRACKET},
     {"{", BRACE},
-    // Optional chains also continue before a template, where tagging is an early error.
     {"`", CALL},
     {"*", STAR},
     {"/", DIVIDE},
@@ -891,8 +886,6 @@ static inline bool continues_string(TSLexer *lexer, int32_t next) {
   return continuation(valid, text, next, word, escaped);
 }
 
-// The opening token ends before the prologue. Its lookahead also covers the
-// token deciding whether a line break terminates the string statement.
 static inline bool strict_directive(TSLexer *lexer, bool line_start) {
   bool newline = line_start;
   int32_t next = next_significant(lexer, &newline);
@@ -954,9 +947,7 @@ static inline bool numeric_marker(TSLexer *lexer, enum Token token) {
   return true;
 }
 
-// Layout cannot precede a required run of digits, but `new .` shares its state
-// with the fraction of `new .5`, so layout there may still lead to `target`.
-// Each layout token checks only the next character, keeping a long run linear.
+// `new .` shares a state with `new .5`. Check one character per layout token to stay linear.
 static inline bool allows_layout(TSLexer *lexer, const bool *valid) {
   int32_t c = lexer->lookahead;
   return !valid[DECIMAL_RUN] || c == 't' || c == '/' || whitespace(c);
@@ -1236,7 +1227,7 @@ scan_boundary(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
 static inline bool
 scan_javascript(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
   if (valid[ERROR_SENTINEL]) {
-    // With all tokens enabled the parse state cannot distinguish a class or escape.
+    // Recovery enables every token, obscuring class and escape states.
     return scanner->regexp.mode != JAVASCRIPT &&
       !scanner->regexp.has_inner_slash &&
       lexer->lookahead == '/' &&
@@ -1245,7 +1236,6 @@ scan_javascript(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
   if (scanner->regexp.mode != JAVASCRIPT) {
     if (expects_pattern(valid))
       return scan_regexp(&scanner->regexp, lexer, valid);
-    // Error recovery can leave a pattern before its closing slash.
     if (!expects_javascript(valid)) return false;
     scanner->regexp = (RegexpState){0};
   }

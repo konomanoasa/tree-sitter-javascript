@@ -10,7 +10,7 @@ const reservedWords = [
   "yield",
 ].sort();
 
-// The word lexer stops before an escape even when it continues the same IdentifierName.
+// The word lexer stops at escapes within the same IdentifierName.
 function boundedWord($, token) {
   return seq(token, $._word_boundary);
 }
@@ -164,7 +164,7 @@ function updateExpression($, script) {
   );
 }
 
-// Reducing each _open_ rule before its closing delimiter shares states across expression contexts.
+// Reduce _open_ rules before the closer to share parser states.
 const expressions = {
   _expression: ($) => choice($._assignment, $.sequence_expression),
   sequence_expression: ($) =>
@@ -438,7 +438,6 @@ function parameters($, mode, body) {
   return alias($[`_${mode}__${rule}`], $.public_formal_parameters);
 }
 
-// The body's directive selects which earlier names and parameters are legal.
 function withFunctionBody(script, build) {
   return script
     ? choice(build("function_body"), build("directive_body"))
@@ -506,7 +505,6 @@ function method($, name, prefix, mode, script) {
 function arrowFunction($, kind, outer, asynchronous, script) {
   const async = kind === "async";
   const generator = outer.includes("generator");
-  // The async parameter list must also parse as arguments under the outer grammar parameters.
   let parameterMode = outer;
   if (async) {
     if (script && generator)
@@ -881,7 +879,6 @@ function classDefinition($, form, script) {
   );
 }
 
-// A Script async arrow head contains these rules but no statements.
 function functionAndClassRules(mode, asynchronous, script) {
   return {
     _initializer: ($) => seq("=", field("value", $._assignment)),
@@ -972,8 +969,7 @@ function methods($, name, script) {
   );
 }
 
-// Only the async arrow's own binding pattern is also parsed as arguments.
-// Assignment targets and nested ordinary arrow parameters keep their binding rules.
+// Cover only the async arrow's own binding pattern.
 const coverParameterRules = Object.fromEntries(
   Object.entries(parameterRules(true)).filter(
     ([name]) =>
@@ -998,7 +994,6 @@ const shared = new Set([
   "rest_property",
   "_bare_binding",
 ]);
-// Script binding identifiers depend on the context mode.
 const scriptBindings = new Set([
   ...functionDeclarations,
   "break_statement",

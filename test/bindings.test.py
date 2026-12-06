@@ -2,7 +2,7 @@ import unittest
 from importlib.resources import files
 from types import CapsuleType
 
-import tree_sitter_javascript
+import tree_sitter_javascript as grammar
 
 from tree_sitter import Language, Parser, Query, QueryCursor
 
@@ -11,15 +11,15 @@ class BindingsTest(unittest.TestCase):
     def test_languages_parse_source_and_capture_the_function_name(self):
         for capsule, query_text, name, goal, prefix in (
             (
-                tree_sitter_javascript.language_js_module(),
-                tree_sitter_javascript.HIGHLIGHTS_QUERY,
+                grammar.language_js_module(),
+                grammar.HIGHLIGHTS_QUERY,
                 "js_module",
                 "module",
                 b"export ",
             ),
             (
-                tree_sitter_javascript.language_js_script(),
-                tree_sitter_javascript.HIGHLIGHTS_QUERY_SCRIPT,
+                grammar.language_js_script(),
+                grammar.HIGHLIGHTS_QUERY_SCRIPT,
                 "js_script",
                 "script",
                 b"",
@@ -43,7 +43,7 @@ class BindingsTest(unittest.TestCase):
                 )
 
     def test_package_contains_python_type_files(self):
-        package = files(tree_sitter_javascript)
+        package = files(grammar)
         for filename in ("binding.pyi", "py.typed"):
             with self.subTest(filename=filename):
                 self.assertTrue(package.joinpath(filename).is_file())

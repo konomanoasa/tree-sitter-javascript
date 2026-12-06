@@ -4,10 +4,10 @@ from .binding import language_js_module, language_js_script
 
 _queries = files(__package__).joinpath("queries")
 _common = _queries.joinpath("common/highlights.scm").read_text("utf-8")
-HIGHLIGHTS_QUERY = _common + _queries.joinpath("highlights.scm").read_text(
+HIGHLIGHTS_QUERY: str = _common + _queries.joinpath("highlights.scm").read_text(
     "utf-8"
 )
-HIGHLIGHTS_QUERY_SCRIPT = _common + _queries.joinpath(
+HIGHLIGHTS_QUERY_SCRIPT: str = _common + _queries.joinpath(
     "script/highlights.scm"
 ).read_text("utf-8")
 

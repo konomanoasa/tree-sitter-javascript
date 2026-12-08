@@ -13,6 +13,7 @@ import { test } from "node:test";
 import Parser from "tree-sitter";
 import { js_module, js_script } from "../bindings/node/index.js";
 import { root, runTreeSitter } from "../scripts/tree-sitter.js";
+import { createParser } from "./support/parser.js";
 
 function decodeEntities(text) {
   return text
@@ -54,9 +55,43 @@ function renderedCaptures(html, source) {
 }
 
 for (const [goal, language] of Object.entries({ js_module, js_script })) {
+  test(`${goal}: a bare backslash has no escape role outside a regular expression`, () => {
+    const parser = createParser(language);
+    const query = new Parser.Query(language, language.HIGHLIGHTS_QUERY);
+    for (const [source, expected] of [
+      ["\\", ""],
+      ["/\\n/;", "string.escape"],
+      ["/\\d/;", "character.special"],
+    ]) {
+      const captures = query.captures(parser.parse(source).rootNode);
+      const backslash = captures.findLast(({ node }) => node.text === "\\");
+      assert.equal(backslash?.name ?? "", expected, source);
+    }
+  });
+
+  test(`${goal} regular expressions highlight references and repetition counts`, () => {
+    const parser = createParser(language);
+    const query = new Parser.Query(language, language.HIGHLIGHTS_QUERY);
+    for (const flags of ["", "u", "v"]) {
+      const root = parser.parse(`/(?<😀>a)\\1{2}?/${flags};`).rootNode;
+      assert.deepEqual(
+        query
+          .captures(root)
+          .filter(
+            ({ name }) => name === "string.special.symbol" || name === "number",
+          )
+          .map(({ name, node }) => [name, node.text]),
+        [
+          ["string.special.symbol", "\\"],
+          ["string.special.symbol", "1"],
+          ["number", "2"],
+        ],
+      );
+    }
+  });
+
   test(`${goal}: number and string escape captures cover the individual source leaves`, () => {
-    const parser = new Parser();
-    parser.setLanguage(language);
+    const parser = createParser(language);
     const root = parser.parse(
       String.raw`0xCA_FEn; 1.25E-3; "\u{1F600}\u0041\n";`,
     ).rootNode;

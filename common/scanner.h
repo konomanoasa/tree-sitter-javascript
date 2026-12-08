@@ -210,7 +210,6 @@ scan_escape(TSLexer *lexer, const bool *valid, bool sloppy_string) {
   }
   if (lexer->lookahead == 'u') {
     advance(lexer);
-    // A tagged template needs the invalid escape's range before emitting its prefix.
     lexer->mark_end(lexer);
     uint32_t value;
     if (!valid[INVALID_TEMPLATE_ESCAPE] || read_unicode_escape(lexer, &value))
@@ -947,7 +946,7 @@ static inline bool numeric_marker(TSLexer *lexer, enum Token token) {
   return true;
 }
 
-// `new .` shares a state with `new .5`. Check one character per layout token to stay linear.
+// Check `new .target` vs `new .5` one character at a time to stay linear.
 static inline bool allows_layout(TSLexer *lexer, const bool *valid) {
   int32_t c = lexer->lookahead;
   return !valid[DECIMAL_RUN] || c == 't' || c == '/' || whitespace(c);
@@ -1227,7 +1226,6 @@ scan_boundary(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
 static inline bool
 scan_javascript(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
   if (valid[ERROR_SENTINEL]) {
-    // Recovery enables every token, obscuring class and escape states.
     return scanner->regexp.mode != JAVASCRIPT &&
       !scanner->regexp.has_inner_slash &&
       lexer->lookahead == '/' &&

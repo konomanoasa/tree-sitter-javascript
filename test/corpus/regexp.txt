@@ -12,14 +12,15 @@ The slash inside a character class belongs to the pattern
       function: (member_expression
         object: (regex_literal
           pattern: (regex_pattern
-            (regex_alternative
-              (regex_term
-                operand: (regex_extended_atom
-                  (regex_character_class
-                    (regex_nonempty_class_ranges
-                      (regex_class_atom
-                        (regex_class_atom_no_dash
-                          (regex_source_character))))))))))
+            body: (regex_disjunction
+              (regex_alternative
+                (regex_term
+                  operand: (regex_extended_atom
+                    (regex_character_class
+                      (regex_nonempty_class_ranges
+                        (regex_class_atom
+                          (regex_class_atom_no_dash
+                            (regex_source_character)))))))))))
         property: (identifier))
       arguments: (arguments
         (identifier)))))
@@ -36,14 +37,15 @@ An Annex B identity escape belongs to an ordinary pattern
   (expression_statement
     expression: (regex_literal
       pattern: (regex_pattern
-        (regex_alternative
-          (regex_term
-            operand: (regex_extended_atom
-              (regex_atom_escape
-                (regex_character_escape
-                  (regex_identity_escape
-                    (regex_source_character_identity_escape
-                      (regex_source_character))))))))))))
+        body: (regex_disjunction
+          (regex_alternative
+            (regex_term
+              operand: (regex_extended_atom
+                (regex_atom_escape
+                  (regex_character_escape
+                    (regex_identity_escape
+                      (regex_source_character_identity_escape
+                        (regex_source_character)))))))))))))
 
 ==================
 Unicode mode disallows an identity escape of q
@@ -66,18 +68,19 @@ The v flag selects intersection between set operands
   (expression_statement
     expression: (regex_literal
       pattern: (regex_pattern
-        (regex_alternative
-          (regex_term
-            operand: (regex_atom
-              (regex_character_class
-                (regex_class_set_expression
-                  (regex_class_intersection
-                    (regex_class_set_operand
-                      (regex_class_set_character
-                        (regex_source_character)))
-                    (regex_class_set_operand
-                      (regex_class_set_character
-                        (regex_source_character))))))))))
+        body: (regex_disjunction
+          (regex_alternative
+            (regex_term
+              operand: (regex_atom
+                (regex_character_class
+                  (regex_class_set_expression
+                    (regex_class_intersection
+                      left: (regex_class_set_operand
+                        (regex_class_set_character
+                          (regex_source_character)))
+                      right: (regex_class_set_operand
+                        (regex_class_set_character
+                          (regex_source_character)))))))))))
       flags: (regex_flags))))
 
 ==================
@@ -92,11 +95,12 @@ A Unicode pattern retains its flag
   (expression_statement
     expression: (regex_literal
       pattern: (regex_pattern
-        (regex_alternative
-          (regex_term
-            operand: (regex_atom
-              (regex_pattern_character
-                (regex_source_character))))))
+        body: (regex_disjunction
+          (regex_alternative
+            (regex_term
+              operand: (regex_atom
+                (regex_pattern_character
+                  (regex_source_character)))))))
       flags: (regex_flags))))
 
 ==================
@@ -128,13 +132,24 @@ A raw line terminator ends the lexical goal
 ---
 
 ==================
-A complete quantifier at the start of an ordinary pattern requires an operand
+Annex B retains a braced quantifier without an operand
 :language(js_module)
-:error
 ==================
 /{2}/;
 
 ---
+
+(module
+  (expression_statement
+    expression: (regex_literal
+      pattern: (regex_pattern
+        body: (regex_disjunction
+          (regex_alternative
+            (regex_term
+              operand: (regex_extended_atom
+                (regex_invalid_braced_quantifier
+                  count: (regex_decimal_digits
+                    (regex_decimal_digit)))))))))))
 
 ==================
 A modifier group preserves its body when both modifier lists are empty
@@ -148,13 +163,14 @@ A modifier group preserves its body when both modifier lists are empty
   (expression_statement
     expression: (regex_literal
       pattern: (regex_pattern
-        (regex_alternative
-          (regex_term
-            operand: (regex_atom
-              body: (regex_disjunction
-                (regex_alternative
-                  (regex_term
-                    operand: (regex_atom
-                      (regex_pattern_character
-                        (regex_source_character))))))))))
+        body: (regex_disjunction
+          (regex_alternative
+            (regex_term
+              operand: (regex_atom
+                body: (regex_disjunction
+                  (regex_alternative
+                    (regex_term
+                      operand: (regex_atom
+                        (regex_pattern_character
+                          (regex_source_character)))))))))))
       flags: (regex_flags))))

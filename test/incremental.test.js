@@ -64,12 +64,16 @@ const cases = [
     ],
   },
   {
-    name: "Changing the function kind reparses an unchanged field initializer",
-    initial: "async function f(){class C{x = await value;}}",
+    name: "Editing the enclosing function changes the computed name independently of the field initializer",
+    initial:
+      "async function f(){class C{[await key] = async () => await value;}}",
     edits: [
-      ["async function", "function", true],
-      ["function", "async function*", false],
-      ["await", "yield await", false],
+      ["async () => ", "", true],
+      ["await value", "value", false],
+      ["async function", "function*", true],
+      ["await key", "yield key", false],
+      ["= value", "= yield value", true],
+      ["= yield value", "= function*(){yield value;}", false],
     ],
   },
   {

@@ -13,7 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import tokens from "../common/tokens.json" with { type: "json" };
-import { identifierContinue, identifierStart } from "../unicode/identifiers.js";
+import { identifierContinue, identifierStart } from "../unicode/characters.js";
 import { identifierTable } from "../unicode/ranges.js";
 
 export const root = resolve(import.meta.dirname, "..");

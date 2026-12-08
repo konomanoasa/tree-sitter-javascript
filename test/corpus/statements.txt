@@ -678,10 +678,10 @@ class C {
           property: (identifier))))))
 
 ==================
-A field initializer inherits Yield while a static block supplies Await
+A computed field name inherits Yield while a static block supplies Await
 :language(js_module)
 ==================
-function* g() { class C { x = yield v; static { await p; } } }
+function* g() { class C { [yield v] = x; static { await p; } } }
 
 ---
 
@@ -694,14 +694,67 @@ function* g() { class C { x = yield v; static { await p; } } }
         name: (identifier)
         body: (class_body
           (class_field
-            name: (identifier)
-            value: (yield_expression
-              argument: (identifier)))
+            name: (computed_property_name
+              (yield_expression
+                argument: (identifier)))
+            value: (identifier))
           (class_static_block
             body: (statement_block
               (expression_statement
                 expression: (await_expression
                   argument: (identifier))))))))))
+
+==================
+A Script instance field uses await as an operator in its computed name and a callee in its initializer
+:language(js_script)
+==================
+async function f() { class C { [await key] = await(value); } }
+
+---
+
+(script
+  (async_function_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (class_declaration
+        name: (identifier)
+        body: (class_body
+          (class_field
+            name: (computed_property_name
+              (await_expression
+                argument: (identifier)))
+            value: (call_expression
+              function: (identifier)
+              arguments: (arguments
+                (identifier)))))))))
+
+==================
+A generator cannot yield in an instance field initializer
+:language(js_module)
+:error
+==================
+function* g() { class C { x = yield value; } }
+
+---
+
+==================
+An async function cannot await an operand in an instance field initializer
+:language(js_script)
+:error
+==================
+async function f() { class C { x = await value; } }
+
+---
+
+==================
+A Script static field initializer reserves await as an identifier
+:language(js_script)
+:error
+==================
+class C { static x = await(value); }
+
+---
 
 ==================
 An initialized var binding is allowed in a non-strict for-in head

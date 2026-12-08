@@ -2320,10 +2320,6 @@
             "named": true
           },
           {
-            "type": "await_expression",
-            "named": true
-          },
-          {
             "type": "bigint",
             "named": true
           },
@@ -2417,10 +2413,6 @@
           },
           {
             "type": "update_expression",
-            "named": true
-          },
-          {
-            "type": "yield_expression",
             "named": true
           }
         ]
@@ -6795,6 +6787,26 @@
             "named": true
           }
         ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
       }
     },
     "children": {
@@ -6822,6 +6834,16 @@
           }
         ]
       },
+      "closing": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
       "disable": {
         "multiple": false,
         "required": false,
@@ -6839,6 +6861,16 @@
           {
             "type": "regex_regular_expression_modifiers",
             "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "(",
+            "named": false
           }
         ]
       }
@@ -6869,10 +6901,21 @@
   {
     "type": "regex_atom_escape",
     "named": true,
-    "fields": {},
+    "fields": {
+      "group": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_decimal_escape",
+            "named": true
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": false,
-      "required": true,
+      "required": false,
       "types": [
         {
           "type": "regex_character_class_escape",
@@ -6880,10 +6923,6 @@
         },
         {
           "type": "regex_character_escape",
-          "named": true
-        },
-        {
-          "type": "regex_decimal_escape",
           "named": true
         },
         {
@@ -6896,7 +6935,28 @@
   {
     "type": "regex_character_class",
     "named": true,
-    "fields": {},
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "]",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "[",
+            "named": false
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": false,
       "required": false,
@@ -6915,7 +6975,28 @@
   {
     "type": "regex_character_class_escape",
     "named": true,
-    "fields": {},
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "}",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "{",
+            "named": false
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": false,
       "required": false,
@@ -7037,16 +7118,27 @@
   {
     "type": "regex_class_intersection",
     "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "regex_class_set_operand",
-          "named": true
-        }
-      ]
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_class_set_operand",
+            "named": true
+          }
+        ]
+      },
+      "right": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_class_set_operand",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -7132,6 +7224,16 @@
           }
         ]
       },
+      "operator": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "-",
+            "named": false
+          }
+        ]
+      },
       "start": {
         "multiple": false,
         "required": true,
@@ -7147,7 +7249,28 @@
   {
     "type": "regex_class_string_disjunction",
     "named": true,
-    "fields": {},
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "}",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "{",
+            "named": false
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": false,
       "required": false,
@@ -7177,16 +7300,27 @@
   {
     "type": "regex_class_subtraction",
     "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "regex_class_set_operand",
-          "named": true
-        }
-      ]
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_class_set_operand",
+            "named": true
+          }
+        ]
+      },
+      "right": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_class_set_operand",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -7296,6 +7430,16 @@
           }
         ]
       },
+      "closing": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
       "disable": {
         "multiple": false,
         "required": false,
@@ -7313,6 +7457,16 @@
           {
             "type": "regex_regular_expression_modifiers",
             "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "(",
+            "named": false
           }
         ]
       }
@@ -7335,6 +7489,10 @@
         },
         {
           "type": "regex_group_specifier",
+          "named": true
+        },
+        {
+          "type": "regex_invalid_braced_quantifier",
           "named": true
         }
       ]
@@ -7359,6 +7517,16 @@
     "type": "regex_group_name",
     "named": true,
     "fields": {
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ">",
+            "named": false
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -7366,6 +7534,16 @@
           {
             "type": "regex_reg_exp_identifier_name",
             "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "<",
+            "named": false
           }
         ]
       }
@@ -7424,16 +7602,17 @@
   {
     "type": "regex_hex_escape_sequence",
     "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "regex_hex_digit",
-          "named": true
-        }
-      ]
+    "fields": {
+      "digits": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_hex_digit",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -7531,30 +7710,91 @@
     }
   },
   {
+    "type": "regex_invalid_braced_quantifier",
+    "named": true,
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "}",
+            "named": false
+          }
+        ]
+      },
+      "count": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_decimal_digits",
+            "named": true
+          }
+        ]
+      },
+      "maximum": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_decimal_digits",
+            "named": true
+          }
+        ]
+      },
+      "minimum": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_decimal_digits",
+            "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "{",
+            "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "regex_legacy_octal_escape_sequence",
     "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "regex_four_to_seven",
-          "named": true
-        },
-        {
-          "type": "regex_non_zero_octal_digit",
-          "named": true
-        },
-        {
-          "type": "regex_octal_digit",
-          "named": true
-        },
-        {
-          "type": "regex_zero_to_three",
-          "named": true
-        }
-      ]
+    "fields": {
+      "digits": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "0",
+            "named": false
+          },
+          {
+            "type": "regex_four_to_seven",
+            "named": true
+          },
+          {
+            "type": "regex_non_zero_octal_digit",
+            "named": true
+          },
+          {
+            "type": "regex_octal_digit",
+            "named": true
+          },
+          {
+            "type": "regex_zero_to_three",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -7601,7 +7841,28 @@
   {
     "type": "regex_nested_class",
     "named": true,
-    "fields": {},
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "]",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "[",
+            "named": false
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": false,
       "required": false,
@@ -7661,6 +7922,16 @@
           }
         ]
       },
+      "operator": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "-",
+            "named": false
+          }
+        ]
+      },
       "start": {
         "multiple": true,
         "required": false,
@@ -7701,6 +7972,16 @@
           }
         ]
       },
+      "operator": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "-",
+            "named": false
+          }
+        ]
+      },
       "start": {
         "multiple": false,
         "required": false,
@@ -7734,16 +8015,17 @@
   {
     "type": "regex_pattern",
     "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "regex_alternative",
-          "named": true
-        }
-      ]
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_disjunction",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -7774,13 +8056,44 @@
             "named": true
           }
         ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
       }
     }
   },
   {
     "type": "regex_quantifier",
     "named": true,
-    "fields": {},
+    "fields": {
+      "modifier": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "?",
+            "named": false
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": false,
       "required": true,
@@ -7796,6 +8109,16 @@
     "type": "regex_quantifier_prefix",
     "named": true,
     "fields": {
+      "closing": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "}",
+            "named": false
+          }
+        ]
+      },
       "count": {
         "multiple": false,
         "required": false,
@@ -7823,6 +8146,34 @@
           {
             "type": "regex_decimal_digits",
             "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "{",
+            "named": false
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "*",
+            "named": false
+          },
+          {
+            "type": "+",
+            "named": false
+          },
+          {
+            "type": "?",
+            "named": false
           }
         ]
       }
@@ -7896,32 +8247,53 @@
   {
     "type": "regex_reg_exp_unicode_escape_sequence",
     "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "regex_code_point",
-          "named": true
-        },
-        {
-          "type": "regex_hex4_digits",
-          "named": true
-        },
-        {
-          "type": "regex_hex_lead_surrogate",
-          "named": true
-        },
-        {
-          "type": "regex_hex_non_surrogate",
-          "named": true
-        },
-        {
-          "type": "regex_hex_trail_surrogate",
-          "named": true
-        }
-      ]
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "}",
+            "named": false
+          }
+        ]
+      },
+      "digits": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_code_point",
+            "named": true
+          },
+          {
+            "type": "regex_hex4_digits",
+            "named": true
+          },
+          {
+            "type": "regex_hex_lead_surrogate",
+            "named": true
+          },
+          {
+            "type": "regex_hex_non_surrogate",
+            "named": true
+          },
+          {
+            "type": "regex_hex_trail_surrogate",
+            "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "{",
+            "named": false
+          }
+        ]
+      }
     }
   },
   {
@@ -8115,17 +8487,24 @@
   {
     "type": "regex_unicode_property_value_expression",
     "named": true,
-    "fields": {},
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_unicode_property_name",
+            "named": true
+          }
+        ]
+      }
+    },
     "children": {
-      "multiple": true,
+      "multiple": false,
       "required": true,
       "types": [
         {
           "type": "regex_lone_unicode_property_name_or_value",
-          "named": true
-        },
-        {
-          "type": "regex_unicode_property_name",
           "named": true
         },
         {
@@ -8134,6 +8513,11 @@
         }
       ]
     }
+  },
+  {
+    "type": "regex_unicode_surrogate_pair",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "rest_pattern",
@@ -11036,10 +11420,6 @@
   },
   {
     "type": "regex_source_character",
-    "named": true
-  },
-  {
-    "type": "regex_unicode_surrogate_pair",
     "named": true
   },
   {

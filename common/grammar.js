@@ -1,5 +1,9 @@
-import { identifierContinue, identifierStart } from "../unicode/identifiers.js";
-import data from "../unicode/properties.json" with { type: "json" };
+import {
+  identifierContinue,
+  identifierStart,
+  regexIdentifierContinue,
+  regexIdentifierStart,
+} from "../unicode/characters.js";
 import { characterClass } from "../unicode/ranges.js";
 import tokens from "./tokens.json" with { type: "json" };
 
@@ -10,7 +14,7 @@ const reservedWords = [
   "yield",
 ].sort();
 
-// The word lexer stops at escapes within the same IdentifierName.
+// The word lexer stops before identifier escapes.
 function boundedWord($, token) {
   return seq(token, $._word_boundary);
 }
@@ -143,7 +147,6 @@ function updateExpression($, script) {
     ),
   );
   const argument = field("argument", $._assignable);
-  // A prefix operator selects its strictness branch before the operand is known.
   return choice(
     seq(
       field("operator", choice("++", "--")),
@@ -164,7 +167,6 @@ function updateExpression($, script) {
   );
 }
 
-// Reduce _open_ rules before the closer to share parser states.
 const expressions = {
   _expression: ($) => choice($._assignment, $.sequence_expression),
   sequence_expression: ($) =>
@@ -515,7 +517,7 @@ function arrowFunction($, kind, outer, asynchronous, script) {
       parameterMode = asynchronous
         ? "async"
         : script
-          ? "async_head"
+          ? "await_reserved"
           : "ordinary";
   }
   return seq(
@@ -917,13 +919,19 @@ function functionAndClassRules(mode, asynchronous, script) {
       ),
     class_static_block: ($) => seq("static", blockBody($, "module")),
     static_method: ($) => seq("static", $.method_definition),
-    class_field: ($) =>
-      seq(
-        optional("static"),
-        field("name", $._method_name),
-        optional($._initializer),
+    class_field: ($) => {
+      const name = field("name", $._method_name);
+      const staticInitializer = script
+        ? $._await_reserved__initializer
+        : $._ordinary__initializer;
+      return seq(
+        choice(
+          seq(name, optional($._ordinary__initializer)),
+          seq("static", name, optional(staticInitializer)),
+        ),
         $._semicolon,
-      ),
+      );
+    },
     _method_name: ($) => choice($._property_name, $.private_identifier),
     method_definition: ($) => methods($, $._method_name, script),
     _object_method: ($) => methods($, $._property_name, script),
@@ -969,14 +977,17 @@ function methods($, name, script) {
   );
 }
 
-// Cover only the async arrow's own binding pattern.
 const coverParameterRules = Object.fromEntries(
   Object.entries(parameterRules(true)).filter(
     ([name]) =>
       name !== "assignment_pattern" && name !== "shorthand_assignment_pattern",
   ),
 );
-const asyncHeadModes = ["async_head", "generator_head", "async_generator_head"];
+const asyncHeadModes = [
+  "await_reserved",
+  "generator_head",
+  "async_generator_head",
+];
 
 const contextModes = ["ordinary", "async", "generator", "async_generator"];
 
@@ -1602,12 +1613,12 @@ function alternation(member) {
 }
 
 function classRange(start, end) {
-  return seq(field("start", start), "-", field("end", end));
+  return seq(field("start", start), field("operator", "-"), field("end", end));
 }
 
 function bracedQuantifier($) {
   return seq(
-    alias($._quantifier_open, "{"),
+    field("opening", alias($._quantifier_open, "{")),
     choice(
       field("count", $.decimal_digits),
       seq(
@@ -1616,7 +1627,7 @@ function bracedQuantifier($) {
         optional(field("maximum", $.decimal_digits)),
       ),
     ),
-    "}",
+    field("closing", "}"),
   );
 }
 
@@ -1624,19 +1635,39 @@ function unicodeEscape($) {
   return choice(
     seq(
       alias($._unicode_pair_start, "u"),
-      $.hex_lead_surrogate,
+      field("digits", $.hex_lead_surrogate),
       alias($._unicode_pair_separator, "\\u"),
-      $.hex_trail_surrogate,
+      field("digits", $.hex_trail_surrogate),
     ),
-    seq(alias($._unicode_lead_start, "u"), $.hex_lead_surrogate),
-    seq(alias($._unicode_trail_start, "u"), $.hex_trail_surrogate),
-    seq(alias($._unicode_non_surrogate_start, "u"), $.hex_non_surrogate),
-    seq(alias($._unicode_code_point_start, "u"), "{", $.code_point, "}"),
+    seq(
+      alias($._unicode_lead_start, "u"),
+      field("digits", $.hex_lead_surrogate),
+    ),
+    seq(
+      alias($._unicode_trail_start, "u"),
+      field("digits", $.hex_trail_surrogate),
+    ),
+    seq(
+      alias($._unicode_non_surrogate_start, "u"),
+      field("digits", $.hex_non_surrogate),
+    ),
+    seq(
+      alias($._unicode_code_point_start, "u"),
+      field("opening", "{"),
+      field("digits", $.code_point),
+      field("closing", "}"),
+    ),
   );
 }
 
 function lookaround($, operators) {
-  return seq("(", "?", operators, optional(field("body", $.disjunction)), ")");
+  return seq(
+    field("opening", "("),
+    "?",
+    operators,
+    optional(field("body", $.disjunction)),
+    field("closing", ")"),
+  );
 }
 
 function classRangesRules(unicode) {
@@ -1690,13 +1721,23 @@ function classSetRules() {
     class_union: ($) => repeat1(choice($.class_set_range, $.class_set_operand)),
     class_intersection: ($) =>
       seq(
-        $.class_set_operand,
-        repeat1(seq(alias($._class_intersection, "&&"), $.class_set_operand)),
+        field("left", $.class_set_operand),
+        repeat1(
+          seq(
+            alias($._class_intersection, "&&"),
+            field("right", $.class_set_operand),
+          ),
+        ),
       ),
     class_subtraction: ($) =>
       seq(
-        $.class_set_operand,
-        repeat1(seq(alias($._class_subtraction, "--"), $.class_set_operand)),
+        field("left", $.class_set_operand),
+        repeat1(
+          seq(
+            alias($._class_subtraction, "--"),
+            field("right", $.class_set_operand),
+          ),
+        ),
       ),
     class_set_range: ($) =>
       classRange($.class_set_character, $.class_set_character),
@@ -1705,15 +1746,20 @@ function classSetRules() {
     nested_class: ($) =>
       choice(
         seq(
-          "[",
+          field("opening", "["),
           optional(alias($._class_negation, "^")),
           optional($.class_set_expression),
-          "]",
+          field("closing", "]"),
         ),
         seq("\\", $.character_class_escape),
       ),
     class_string_disjunction: ($) =>
-      seq("\\q", "{", optional($.class_string_disjunction_contents), "}"),
+      seq(
+        "\\q",
+        field("opening", "{"),
+        optional($.class_string_disjunction_contents),
+        field("closing", "}"),
+      ),
     class_string_disjunction_contents: ($) =>
       alternation($.non_empty_class_string),
     non_empty_class_string: ($) => repeat1($.class_set_character),
@@ -1729,8 +1775,9 @@ function classSetRules() {
 }
 
 const regexpNumericRules = {
-  quantifier: ($) => seq($.quantifier_prefix, optional("?")),
-  quantifier_prefix: ($) => choice("*", "+", "?", bracedQuantifier($)),
+  quantifier: ($) => seq($.quantifier_prefix, optional(field("modifier", "?"))),
+  quantifier_prefix: ($) =>
+    choice(field("operator", choice("*", "+", "?")), bracedQuantifier($)),
   decimal_digits: ($) => repeat1($.decimal_digit),
   decimal_escape: ($) =>
     seq(
@@ -1738,7 +1785,10 @@ const regexpNumericRules = {
       optional($.decimal_digits),
     ),
   hex_escape_sequence: ($) =>
-    seq(alias($._hex_start, "x"), $.hex_digit, $.hex_digit),
+    seq(
+      alias($._hex_start, "x"),
+      field("digits", seq($.hex_digit, $.hex_digit)),
+    ),
 };
 
 function regexpUnicodeEscapeRules(unicode) {
@@ -1747,7 +1797,10 @@ function regexpUnicodeEscapeRules(unicode) {
     reg_exp_unicode_escape_sequence: ($) =>
       unicode
         ? unicodeEscape($)
-        : seq(alias($._unicode_fixed_start, "u"), $.hex4_digits),
+        : seq(
+            alias($._unicode_fixed_start, "u"),
+            field("digits", $.hex4_digits),
+          ),
     hex_lead_surrogate: ($) => $.hex4_digits,
     hex_trail_surrogate: ($) => $.hex4_digits,
     hex_non_surrogate: ($) => $.hex4_digits,
@@ -1759,7 +1812,11 @@ function regexpUnicodeEscapeRules(unicode) {
       ? {
           unicode_property_value_expression: ($) =>
             choice(
-              seq($.unicode_property_name, "=", $.unicode_property_value),
+              seq(
+                field("name", $.unicode_property_name),
+                "=",
+                $.unicode_property_value,
+              ),
               $.lone_unicode_property_name_or_value,
             ),
           unicode_property_name: ($) => $.unicode_property_name_characters,
@@ -1788,14 +1845,10 @@ function definitions(mode) {
   const patternCharacterName = unicode
     ? "pattern_character"
     : "extended_pattern_character";
-  const identifierCharacters = (characters) =>
-    new RustRegex(
-      unicode ? characters : String.raw`[${characters}&&[\u{0}-\u{ffff}]]`,
-    );
   const identifierChar = ($, character) =>
     choice(
       character,
-      ...(!unicode ? [$.unicode_surrogate_pair] : []),
+      $.unicode_surrogate_pair,
       seq(
         "\\",
         unicode
@@ -1807,6 +1860,7 @@ function definitions(mode) {
       ),
     );
   return {
+    pattern: ($) => field("body", $.disjunction),
     disjunction: ($) => alternation($.alternative),
     alternative: ($) => (unicode ? $._alternative : repeat1($.term)),
     ...(unicode
@@ -1854,13 +1908,13 @@ function definitions(mode) {
         seq("\\", $.atom_escape),
         $.character_class,
         seq(
-          "(",
+          field("opening", "("),
           optional($.group_specifier),
           optional(field("body", $.disjunction)),
-          ")",
+          field("closing", ")"),
         ),
         seq(
-          "(",
+          field("opening", "("),
           "?",
           optional(field("enable", $.regular_expression_modifiers)),
           optional(
@@ -1871,10 +1925,13 @@ function definitions(mode) {
           ),
           ":",
           optional(field("body", $.disjunction)),
-          ")",
+          field("closing", ")"),
         ),
-        ...(!unicode ? [alias($._literal_backslash, "\\")] : []),
+        ...(!unicode
+          ? [alias($._literal_backslash, "\\"), $.invalid_braced_quantifier]
+          : []),
       ),
+    ...(!unicode ? { invalid_braced_quantifier: bracedQuantifier } : {}),
     [patternCharacterName]: ($) =>
       choice(
         alias(
@@ -1891,27 +1948,28 @@ function definitions(mode) {
           : []),
       ),
     group_specifier: ($) => seq("?", $.group_name),
-    group_name: ($) => seq("<", field("name", $.reg_exp_identifier_name), ">"),
+    group_name: ($) =>
+      seq(
+        field("opening", "<"),
+        field("name", $.reg_exp_identifier_name),
+        field("closing", ">"),
+      ),
     reg_exp_identifier_name: ($) =>
       seq($.reg_exp_identifier_start, repeat($.reg_exp_identifier_part)),
     reg_exp_identifier_start: ($) => identifierChar($, $.identifier_start_char),
     reg_exp_identifier_part: ($) => identifierChar($, $.identifier_part_char),
     identifier_start_char: ($) => choice($.unicode_id_start, "$", "_"),
     identifier_part_char: ($) => choice($.unicode_id_continue, "$"),
-    unicode_id_start: () =>
-      identifierCharacters(characterClass(data.properties.ID_Start)),
-    unicode_id_continue: () =>
-      identifierCharacters(characterClass(data.properties.ID_Continue)),
-    ...(!unicode
-      ? { unicode_surrogate_pair: () => /[\u{10000}-\u{10ffff}]/u }
-      : {}),
+    unicode_id_start: () => new RustRegex(regexIdentifierStart),
+    unicode_id_continue: () => new RustRegex(regexIdentifierContinue),
+    unicode_surrogate_pair: () => /[\u{10000}-\u{10ffff}]/u,
     regular_expression_modifiers: ($) => repeat1($.regular_expression_modifier),
     regular_expression_modifier: () => /[ims]/,
     ...regexpNumericRules,
     ...(unicode ? unicodeRegexpEscapes : ordinaryRegexpEscapes),
     atom_escape: ($) =>
       choice(
-        $.decimal_escape,
+        field("group", $.decimal_escape),
         $.character_class_escape,
         $.character_escape,
         seq(alias($._named_reference_start, "k"), $.group_name),
@@ -1941,21 +1999,24 @@ function definitions(mode) {
           source_character_identity_escape: ($) =>
             alias($._identity_source, $.public_source_character),
           legacy_octal_escape_sequence: ($) =>
-            choice(
-              alias($._octal_zero, "0"),
-              $.non_zero_octal_digit,
-              seq(
-                alias($._octal_zero_two, $.public_zero_to_three),
-                $.octal_digit,
-              ),
-              seq(
-                alias($._octal_four_two, $.public_four_to_seven),
-                $.octal_digit,
-              ),
-              seq(
-                alias($._octal_zero_three, $.public_zero_to_three),
-                $.octal_digit,
-                $.octal_digit,
+            field(
+              "digits",
+              choice(
+                alias($._octal_zero, "0"),
+                $.non_zero_octal_digit,
+                seq(
+                  alias($._octal_zero_two, $.public_zero_to_three),
+                  $.octal_digit,
+                ),
+                seq(
+                  alias($._octal_four_two, $.public_four_to_seven),
+                  $.octal_digit,
+                ),
+                seq(
+                  alias($._octal_zero_three, $.public_zero_to_three),
+                  $.octal_digit,
+                  $.octal_digit,
+                ),
               ),
             ),
           non_zero_octal_digit: ($) =>
@@ -1969,18 +2030,18 @@ function definitions(mode) {
             /[dDsSwW]/,
             seq(
               choice("p", "P"),
-              "{",
+              field("opening", "{"),
               $.unicode_property_value_expression,
-              "}",
+              field("closing", "}"),
             ),
           )
         : /[dDsSwW]/,
     character_class: ($) =>
       seq(
-        "[",
+        field("opening", "["),
         optional(sets ? alias($._class_negation, "^") : "^"),
         optional(sets ? $.class_set_expression : $.nonempty_class_ranges),
-        "]",
+        field("closing", "]"),
       ),
     ...(sets ? classSetRules() : classRangesRules(unicode)),
   };
@@ -2026,7 +2087,7 @@ const regexpRules = {
           alias($[`_rx_open_${mode}`], "/"),
           field(
             "pattern",
-            alias($[localName(mode, "disjunction")], $.regex_pattern),
+            alias($[localName(mode, "pattern")], $.regex_pattern),
           ),
           choice(
             alias($._rx_close, "/"),

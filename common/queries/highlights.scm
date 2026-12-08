@@ -399,7 +399,13 @@
     "?" @punctuation.special)
 ]
 
-(regex_decimal_digit) @number
+(regex_quantifier_prefix
+  (regex_decimal_digits
+    (regex_decimal_digit) @number))
+
+(regex_invalid_braced_quantifier
+  (regex_decimal_digits
+    (regex_decimal_digit) @number))
 
 [
   (regex_unicode_id_start)
@@ -420,7 +426,17 @@
   "\\u" @string.escape)
 
 [
-  "\\"
+  (regex_atom
+    "\\" @string.escape
+    (regex_atom_escape
+      (regex_character_escape)))
+  (regex_reg_exp_identifier_start
+    "\\" @string.escape)
+  (regex_reg_exp_identifier_part
+    "\\" @string.escape)
+]
+
+[
   "0"
   "c"
   "u"
@@ -428,7 +444,6 @@
   (regex_ascii_letter)
   (regex_control_escape)
   (regex_hex_digit)
-  (regex_non_zero_digit)
   (regex_octal_digit)
   (regex_zero_to_three)
   (regex_four_to_seven)
@@ -444,7 +459,8 @@
 
 (regex_extended_atom
   "\\" @string.escape
-  (regex_atom_escape))
+  (regex_atom_escape
+    (regex_character_escape)))
 
 (regex_class_atom_no_dash
   "\\" @string.regexp)
@@ -471,12 +487,27 @@
 (regex_source_character_identity_escape
   (regex_source_character) @string.escape)
 
+(regex_non_zero_digit) @string.special.symbol
+
+(regex_atom
+  "\\" @string.special.symbol
+  (regex_atom_escape
+    (regex_decimal_escape)))
+
+(regex_extended_atom
+  "\\" @string.special.symbol
+  (regex_atom_escape
+    (regex_decimal_escape)))
+
 (regex_decimal_escape
   (regex_decimal_digits
-    (regex_decimal_digit) @string.escape))
+    (regex_decimal_digit) @string.special.symbol))
 
 (regex_class_set_character
-  "\\b" @string.escape)
+  [
+    "\\"
+    "\\b"
+  ] @string.escape)
 
 [
   "\\q"

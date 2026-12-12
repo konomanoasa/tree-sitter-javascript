@@ -1,5 +1,13 @@
 {
   "parser_install_directories": ["parsers"],
+  "language_retrieval_patterns": [
+    "/(common|js_script)/queries/[^/]+[.]scm$",
+    "/(queries)/[^/]+[.]scm$"
+  ],
+  "parser_aliases": {
+    "common": "js_module",
+    "queries": "js_module"
+  },
   "valid_captures": {
     "highlights": {
       "attribute": "Annotations",
@@ -183,7 +191,5 @@
       ],
       "not": true
     }
-  },
-  "language_retrieval_patterns": ["/(common|js_script)/queries/[^/]+[.]scm$", "/(queries)/[^/]+[.]scm$"],
-  "parser_aliases": { "common": "js_module", "queries": "js_module" }
+  }
 }

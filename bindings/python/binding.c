@@ -29,11 +29,11 @@ static PyMethodDef methods[] = {
   {"language_js_module",
     language_js_module,
     METH_NOARGS,
-    "Return the ECMAScript Module language capsule."},
+    "Return the js_module language capsule."},
   {"language_js_script",
     language_js_script,
     METH_NOARGS,
-    "Return the ECMAScript Script language capsule."},
+    "Return the js_script language capsule."},
   {NULL, NULL, 0, NULL},
 };
 

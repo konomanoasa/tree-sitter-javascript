@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { js_module, js_script } from "../bindings/node/index.js";
 import { runTreeSitter } from "../scripts/tree-sitter.js";
-import { createParser, replace, snapshot } from "./support/parser.js";
+import { snapshot } from "./support/cst.js";
+import { createParser, replace } from "./support/parser.js";
 
 const cases = [
   {
@@ -271,7 +272,6 @@ test("UTF-8 byte edits reclassify a hashbang terminator and a return keyword", (
     return result.stdout;
   }
 
-  // Splice the last byte of U+202F and U+200C onto the prefix of U+2028.
   const edited = parse(
     "#!x\u2028\u202fy;\nfunction f(){return\u2028a\u200cx;}",
     ["--edits", "1,21 4 ", "0,5 3 "],

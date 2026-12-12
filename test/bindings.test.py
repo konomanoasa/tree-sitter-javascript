@@ -12,14 +12,14 @@ class BindingsTest(unittest.TestCase):
         for capsule, query_text, name, goal, prefix in (
             (
                 grammar.language_js_module(),
-                grammar.HIGHLIGHTS_QUERY,
+                grammar.HIGHLIGHTS_QUERY_JS_MODULE,
                 "js_module",
                 "module",
                 b"export ",
             ),
             (
                 grammar.language_js_script(),
-                grammar.HIGHLIGHTS_QUERY_SCRIPT,
+                grammar.HIGHLIGHTS_QUERY_JS_SCRIPT,
                 "js_script",
                 "script",
                 b"",

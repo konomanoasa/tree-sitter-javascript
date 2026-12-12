@@ -29,17 +29,3 @@ export function replace(tree, source, before, after) {
   });
   return next;
 }
-
-export function snapshot(node) {
-  return [
-    node.type,
-    node.isNamed,
-    node.isMissing,
-    node.startIndex,
-    node.endIndex,
-    node.children.map((child, index) => [
-      node.fieldNameForChild(index),
-      snapshot(child),
-    ]),
-  ];
-}

@@ -10,7 +10,7 @@ function read(path) {
 
 const common = read("common/queries/highlights.scm");
 
-function language(name, path) {
+function language(name, path = name) {
   const result = binding[name];
   result.nodeTypeInfo = JSON.parse(read(`${path}/src/node-types.json`));
   result.HIGHLIGHTS_QUERY = common + read(`${path}/queries/highlights.scm`);
@@ -18,4 +18,4 @@ function language(name, path) {
 }
 
 export const js_module = language("js_module", ".");
-export const js_script = language("js_script", "js_script");
+export const js_script = language("js_script");

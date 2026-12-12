@@ -14,9 +14,12 @@ ECMAScript 2026.
 npm install @konomanoasa/tree-sitter-javascript
 ```
 
-## Parsing Option
+## Grammars
 
-For ECMAScript Script parsing, use `js_script`.
+| Grammar ID  | Dialect           |
+| ----------- | ----------------- |
+| `js_module` | ECMAScript Module |
+| `js_script` | ECMAScript Script |
 
 ## Development
 

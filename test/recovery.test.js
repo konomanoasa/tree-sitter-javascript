@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { js_module, js_script } from "../bindings/node/index.js";
 import { runTreeSitter } from "../scripts/tree-sitter.js";
-import { createParser, replace, snapshot } from "./support/parser.js";
+import { snapshot } from "./support/cst.js";
+import { createParser, replace } from "./support/parser.js";
 
 const before = "const before = 0;";
 const after = "const after = 1;";

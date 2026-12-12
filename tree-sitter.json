@@ -23,6 +23,7 @@
       "title": "JavaScript (Script)",
       "scope": "source.js.script",
       "path": "js_script",
+      "file-types": ["js"],
       "highlights": ["common/queries/highlights.scm", "js_script/queries/highlights.scm"],
       "external-files": [
         "common/grammar.js",
@@ -37,8 +38,8 @@
   ],
   "metadata": {
     "version": "0.3.0",
-    "license": "MIT",
     "description": "Tree-sitter grammars for JavaScript.",
+    "license": "MIT",
     "links": {
       "repository": "https://github.com/konomanoasa/tree-sitter-javascript"
     }

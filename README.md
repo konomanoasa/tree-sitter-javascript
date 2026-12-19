@@ -28,9 +28,11 @@ npm ci
 npm test
 ```
 
-## Specification
+## Specifications
 
-[ECMA-262, 17th edition](https://262.ecma-international.org/17.0/)
+- [ECMA-262, 17th edition](https://262.ecma-international.org/17.0/)
+- [ECMAScript 2026 regular expression patterns](https://tc39.es/ecma262/2026/multipage/text-processing.html#sec-patterns)
+- [ECMAScript 2026 Annex B regular expression patterns](https://tc39.es/ecma262/2026/multipage/additional-ecmascript-features-for-web-browsers.html#sec-regular-expressions-patterns)
 
 ## Licenses
 

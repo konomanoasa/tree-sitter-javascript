@@ -1,18 +1,10 @@
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import Parser from "tree-sitter";
 import { js_module, js_script } from "../bindings/node/index.js";
-import { root, runTreeSitter } from "../scripts/tree-sitter.js";
+import { createTreeSitter, root } from "../scripts/tree-sitter.js";
 import { createParser } from "./support/parser.js";
 
 function decodeEntities(text) {
@@ -115,13 +107,9 @@ for (const [goal, language] of Object.entries({ js_module, js_script })) {
   });
 }
 
-test("The CLI highlights Module and Script source by leaf with the selected scope", (t) => {
-  const directory = mkdtempSync(join(tmpdir(), "javascript-highlight-"));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const grammars = join(directory, "parsers");
-  mkdirSync(grammars);
-  symlinkSync(root, join(grammars, "tree-sitter-javascript"), "junction");
-  const config = join(directory, "config.json");
+test("The CLI highlights Module and Script source by leaf with the selected scope", () => {
+  using runner = createTreeSitter();
+  const { directory, configPath: config } = runner;
   const allowed = Object.keys(
     JSON.parse(readFileSync(join(root, ".tsqueryrc.json"), "utf8"))
       .valid_captures.highlights,
@@ -130,7 +118,7 @@ test("The CLI highlights Module and Script source by leaf with the selected scop
   writeFileSync(
     config,
     JSON.stringify({
-      "parser-directories": [grammars],
+      ...JSON.parse(readFileSync(config, "utf8")),
       theme: Object.fromEntries(
         allowed.map((name, i) => [name, i + firstThemeColor]),
       ),
@@ -305,7 +293,7 @@ test("The CLI highlights Module and Script source by leaf with the selected scop
   function check(scope, segments) {
     const source = segments.map(([text]) => text).join("");
     writeFileSync(sourcePath, source);
-    const result = runTreeSitter(
+    const result = runner.run(
       [
         "highlight",
         "--check",

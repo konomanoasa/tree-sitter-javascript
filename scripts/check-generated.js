@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { generateParsers, grammars, root } from "./tree-sitter.js";
+import { generateParsers, grammars, packageName, root } from "./tree-sitter.js";
 
 const generatedPaths = [
   "grammar.json",
@@ -17,7 +17,7 @@ const generatedPaths = [
   join("tree_sitter", "alloc.h"),
   join("tree_sitter", "array.h"),
   join("tree_sitter", "parser.h"),
-].sort();
+];
 
 function listFiles(directory, prefix = "") {
   const paths = [];
@@ -107,8 +107,8 @@ function parseTableStorageBytes(parser, metrics, path) {
   );
 }
 
-function reportParserMetrics(name, generatedRoot) {
-  const parserPath = join(generatedRoot, "src", "parser.c");
+function reportParserMetrics(grammar, generatedRoot) {
+  const parserPath = join(generatedRoot, grammar.path, "src", "parser.c");
   const displayPath = relative(generatedRoot, parserPath);
   const parser = readFileSync(parserPath, "utf8");
   const metrics = {
@@ -130,7 +130,7 @@ function reportParserMetrics(name, generatedRoot) {
     displayPath,
   );
 
-  console.log(`${name}:`);
+  console.log(`${grammar.name}:`);
   console.log("Metric                           Actual");
   for (const [name, value] of Object.entries(metrics)) {
     console.log(`${name.padEnd(28)} ${String(value).padStart(12)}`);
@@ -143,7 +143,9 @@ function main(args) {
     throw new Error("Usage: node scripts/check-generated.js");
   }
 
-  const generatedRoot = mkdtempSync(join(tmpdir(), "javascript-generated-"));
+  const generatedRoot = mkdtempSync(
+    join(tmpdir(), `${packageName}-generated-`),
+  );
   try {
     generateParsers(generatedRoot);
 
@@ -177,7 +179,7 @@ function main(args) {
     for (const grammar of grammars) {
       languageVersions.set(
         grammar.name,
-        reportParserMetrics(grammar.name, join(generatedRoot, grammar.path)),
+        reportParserMetrics(grammar, generatedRoot),
       );
     }
     if (new Set(languageVersions.values()).size !== 1) {

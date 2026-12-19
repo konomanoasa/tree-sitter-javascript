@@ -23,7 +23,6 @@
       "title": "JavaScript (Script)",
       "scope": "source.js.script",
       "path": "js_script",
-      "file-types": ["js"],
       "highlights": ["common/queries/highlights.scm", "js_script/queries/highlights.scm"],
       "external-files": [
         "common/grammar.js",

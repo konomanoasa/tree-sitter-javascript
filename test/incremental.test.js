@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { js_module, js_script } from "../bindings/node/index.js";
-import { runTreeSitter } from "../scripts/tree-sitter.js";
+import { createTreeSitter } from "../scripts/tree-sitter.js";
 import { snapshot } from "./support/cst.js";
 import { createParser, replace } from "./support/parser.js";
 
@@ -258,15 +257,12 @@ for (const entry of cases) {
   });
 }
 
-test("UTF-8 byte edits reclassify a hashbang terminator and a return keyword", (t) => {
-  const directory = mkdtempSync(join(tmpdir(), "javascript-byte-edits-"));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const input = join(directory, "module.js");
+test("UTF-8 byte edits reclassify a hashbang terminator and a return keyword", () => {
+  using runner = createTreeSitter();
+  const input = join(runner.directory, "module.js");
   function parse(source, edits) {
     writeFileSync(input, source);
-    const result = runTreeSitter(["parse", input, ...edits], {
-      env: { TREE_SITTER_LIBDIR: directory },
-    });
+    const result = runner.run(["parse", input, ...edits]);
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     return result.stdout;

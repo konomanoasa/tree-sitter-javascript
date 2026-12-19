@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempDisposableSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { js_module, js_script } from "../bindings/node/index.js";
-import { runTreeSitter } from "../scripts/tree-sitter.js";
+import { createTreeSitter } from "../scripts/tree-sitter.js";
 import { snapshot } from "./support/cst.js";
 import { createParser, replace } from "./support/parser.js";
 
@@ -167,20 +166,18 @@ for (const [goal, statement] of [
   ]),
 ]) {
   test(`${goal}: the CLI preserves both declarations around ${statement}`, () => {
-    using directory = mkdtempDisposableSync(
-      join(tmpdir(), "javascript-recovery-"),
-    );
-    const input = join(directory.path, `${goal}.js`);
-    const query = join(directory.path, "declarations.scm");
+    using runner = createTreeSitter();
+    const input = join(runner.directory, `${goal}.js`);
+    const query = join(runner.directory, "declarations.scm");
     writeFileSync(input, [before, statement, after].join("\n"));
     writeFileSync(
       query,
       `(${goal} (lexical_declaration (variable_declarator name: (identifier) @name)))`,
     );
-    const result = runTreeSitter([
+    const result = runner.run([
       "query",
-      "--grammar-path",
-      goal === "module" ? "." : "js_script",
+      "--scope",
+      goal === "module" ? "source.js" : "source.js.script",
       "--captures",
       query,
       input,

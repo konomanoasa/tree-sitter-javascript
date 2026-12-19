@@ -44,27 +44,27 @@ test("npm metadata matches the grammar and license", {
     ),
   );
   assert.deepEqual(
+    configuration.grammars.map(({ highlights }) => highlights),
+    [
+      ["common/queries/highlights.scm", "queries/highlights.scm"],
+      ["common/queries/highlights.scm", "js_script/queries/highlights.scm"],
+    ],
+  );
+});
+
+test("Grammar names, scopes, paths and file types match the supported languages", () => {
+  assert.deepEqual(
     configuration.grammars.map(
-      ({ name, scope, highlights, "file-types": types }) => [
+      ({ name, scope, path, "file-types": fileTypes }) => [
         name,
         scope,
-        highlights,
-        types,
+        path,
+        fileTypes,
       ],
     ),
     [
-      [
-        "js_module",
-        "source.js",
-        ["common/queries/highlights.scm", "queries/highlights.scm"],
-        ["js"],
-      ],
-      [
-        "js_script",
-        "source.js.script",
-        ["common/queries/highlights.scm", "js_script/queries/highlights.scm"],
-        ["js"],
-      ],
+      ["js_module", "source.js", ".", ["js"]],
+      ["js_script", "source.js.script", "js_script", undefined],
     ],
   );
 });

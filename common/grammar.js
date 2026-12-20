@@ -58,7 +58,7 @@ function relationalOperation($, includeIn = true) {
       $._relational,
       includeIn ? choice("in", "instanceof") : "instanceof",
     ),
-    ...(includeIn ? [wordRelation($.private_identifier, "in")] : []),
+    ...(includeIn ? [wordRelation($._private_name, "in")] : []),
   );
 }
 
@@ -379,7 +379,7 @@ const expressions = {
   template_string: ($) => template($, false),
   _tagged_template_string: ($) => template($, true),
   template_substitution: ($) =>
-    seq("${", field("expression", $._expression), "}"),
+    seq("$", token.immediate("{"), field("expression", $._expression), "}"),
   parenthesized_expression: ($) => seq("(", $._expression, ")"),
   _open_array: ($) =>
     seq("[", repeat(seq(optional($._argument), ",")), optional($._argument)),
@@ -440,14 +440,12 @@ function parameters($, mode, body) {
   return alias($[`_${mode}__${rule}`], $.public_formal_parameters);
 }
 
-function withFunctionBody(script, build) {
-  return script
-    ? choice(build("function_body"), build("directive_body"))
-    : build("statement_block");
+function withFunctionBody(build) {
+  return choice(build("function_body"), build("directive_body"));
 }
 
-function bindingRule(body) {
-  return body === "directive_body"
+function bindingRule(body, script) {
+  return script && body === "directive_body"
     ? "strict_binding_identifier"
     : "binding_identifier";
 }
@@ -465,8 +463,8 @@ function functionRules(form, script = false) {
           : []),
         boundedWord($, "function"),
         ...(mode.includes("generator") ? ["*"] : []),
-        withFunctionBody(script, (body) => {
-          const binding = bindingRule(body);
+        withFunctionBody((body) => {
+          const binding = bindingRule(body, script);
           const name = field(
             "name",
             script && form === "expression"
@@ -491,11 +489,11 @@ function declarators($, initialized = false) {
   return separated(item);
 }
 
-function method($, name, prefix, mode, script) {
+function method($, name, prefix, mode) {
   return seq(
     ...prefix,
     field("name", name),
-    withFunctionBody(script, (body) =>
+    withFunctionBody((body) =>
       seq(
         field("parameters", parameters($, mode, body)),
         blockBody($, mode, body),
@@ -522,8 +520,8 @@ function arrowFunction($, kind, outer, asynchronous, script) {
   }
   return seq(
     ...(async ? [alias($._async_modifier, "async")] : []),
-    withFunctionBody(script, (body) => {
-      const binding = bindingRule(body);
+    withFunctionBody((body) => {
+      const binding = bindingRule(body, script);
       const bindingMode = generator ? "async_generator" : "async";
       const name =
         script && async ? $[`_${bindingMode}__${binding}`] : $[`_${binding}`];
@@ -651,6 +649,10 @@ function statementRules(mode, asynchronous, script) {
     _initialized_declarator: ($) =>
       seq(field("name", $._binding), $._initializer),
     ...functionRules("declaration", script),
+    _function_body: ($) => seq("{", $._function_scope, $._function_body_tail),
+    _directive_body: ($) => seq("{", $._directive_scope, $._function_body_tail),
+    _function_body_tail: ($) =>
+      seq(repeat($._item), script ? alias($._scope_end, "}") : "}"),
     ...(script
       ? {
           _labelled_function: ($) =>
@@ -669,12 +671,6 @@ function statementRules(mode, asynchronous, script) {
               ")",
               field("body", $._statement),
             ),
-          _function_body: ($) =>
-            seq("{", $._function_scope, $._function_body_tail),
-          _directive_body: ($) =>
-            seq("{", $._directive_scope, $._function_body_tail),
-          _function_body_tail: ($) =>
-            seq(repeat($._item), alias($._scope_end, "}")),
         }
       : {}),
     _condition: ($) => seq("(", field("condition", $._expression), ")"),
@@ -886,12 +882,16 @@ function functionAndClassRules(mode, asynchronous, script) {
     _initializer: ($) => seq("=", field("value", $._assignment)),
     ...parameterRules(false),
     ...functionRules("expression", script),
-    ...(script
-      ? {
-          _simple_parameters: ($) =>
-            seq("(", optional(commaList($._strict_binding_identifier)), ")"),
-        }
-      : {}),
+    _simple_parameters: ($) =>
+      seq(
+        "(",
+        optional(
+          commaList(
+            script ? $._strict_binding_identifier : $._binding_identifier,
+          ),
+        ),
+        ")",
+      ),
     arrow_function: ($) =>
       choice(
         arrowFunction($, "ordinary", mode, asynchronous, script),
@@ -919,54 +919,50 @@ function functionAndClassRules(mode, asynchronous, script) {
       ),
     class_static_block: ($) => seq("static", blockBody($, "module")),
     static_method: ($) => seq("static", $.method_definition),
-    class_field: ($) => {
-      const name = field("name", $._method_name);
-      const staticInitializer = script
-        ? $._await_reserved__initializer
-        : $._ordinary__initializer;
-      return seq(
-        choice(
-          seq(name, optional($._ordinary__initializer)),
-          seq("static", name, optional(staticInitializer)),
-        ),
+    class_field: ($) =>
+      seq(
+        optional("static"),
+        field("name", $._method_name),
+        optional($._initializer),
         $._semicolon,
-      );
-    },
-    _method_name: ($) => choice($._property_name, $.private_identifier),
+      ),
+    _method_name: ($) => choice($._property_name, $._private_name),
     method_definition: ($) => methods($, $._method_name, script),
     _object_method: ($) => methods($, $._property_name, script),
   };
 }
 
 function methods($, name, script) {
+  const simpleSetterParameter = script
+    ? $._ordinary__strict_binding_identifier
+    : $._binding_identifier;
   return choice(
-    method($, name, [], "ordinary", script),
-    method($, name, ["*"], "generator", script),
-    method($, name, [alias($._async_modifier, "async")], "async", script),
+    method($, name, [], "ordinary"),
+    method($, name, ["*"], "generator"),
+    method($, name, [alias($._async_modifier, "async")], "async"),
     method(
       $,
       name,
       [alias($._async_modifier, "async"), "*"],
       "async_generator",
-      script,
     ),
     seq(
       "get",
       field("name", name),
       "(",
       ")",
-      withFunctionBody(script, (body) => blockBody($, "ordinary", body)),
+      withFunctionBody((body) => blockBody($, "ordinary", body)),
     ),
     seq(
       "set",
       field("name", name),
       "(",
-      withFunctionBody(script, (body) =>
+      withFunctionBody((body) =>
         seq(
           field(
             "parameter",
             body === "directive_body"
-              ? $._ordinary__strict_binding_identifier
+              ? simpleSetterParameter
               : $._ordinary__binding_element,
           ),
           ")",
@@ -1015,6 +1011,9 @@ const scriptBindings = new Set([
 const containsStatement = new Set([
   "_item",
   "_statement",
+  "_function_body",
+  "_directive_body",
+  "_function_body_tail",
   "statement_block",
   "labelled_statement",
   "if_statement",
@@ -1231,7 +1230,6 @@ function scriptHeadConflicts($) {
       );
       const ordinaryBinding = rule("binding_identifier", "ordinary");
       return [
-        [rule("formal_parameters"), rule("simple_parameters")],
         ...(head && mode.includes("generator")
           ? [
               [
@@ -1285,10 +1283,21 @@ function contextConflicts($, script) {
       ? $._base_binding_identifier
       : $._binding_identifier;
     const identifier = script ? rule("identifier") : $._identifier;
+    const simple = rule("simple_parameters");
     const restProperty = script
       ? rule("rest_property")
       : $._common__rest_property;
     return [
+      [rule("formal_parameters"), simple],
+      ...(script
+        ? [[identifier, rule("binding")]]
+        : [
+            [rule("object_method"), $._ordinary__binding],
+            [rule("method_definition"), $._ordinary__binding],
+            [rule("binding"), simple],
+            [identifier, rule("binding"), simple],
+            [identifier, rule("assignable"), rule("binding"), simple],
+          ]),
       ...(script && mode === "ordinary"
         ? [[$._reserved_name, rule("strict_binding_identifier")]]
         : []),
@@ -1301,7 +1310,6 @@ function contextConflicts($, script) {
       [identifier, rule("assignable"), rule("binding")],
       [identifier, rule("assignment_property")],
       [identifier, rule("assignment_property"), rule("binding_property")],
-      [identifier, rule("binding")],
       [
         rule("open_array"),
         rule("array_pattern"),
@@ -1465,9 +1473,14 @@ const modules = {
   _export_name: ($) => choice($._identifier_name, $.string),
 };
 
-const word = new RegExp(
-  `${characterClass(identifierStart)}${characterClass(identifierContinue)}*`,
-  "u",
+// The external scanner reads supplementary characters, because a UTF-16 input
+// chunk can end between the two halves of a surrogate pair.
+function basicPlane(ranges) {
+  return String.raw`[${characterClass(ranges)}&&[\u{0}-\u{ffff}]]`;
+}
+
+const word = new RustRegex(
+  `${basicPlane(identifierStart)}${basicPlane(identifierContinue)}*`,
 );
 
 function digitRules(name, base = name) {
@@ -1496,6 +1509,17 @@ function quoted($, quote, content) {
     quote,
     repeat(choice(alias(content, $.string_content), $._escape)),
     token.immediate(quote),
+  );
+}
+
+function unicodeEscapeValue($) {
+  return choice(
+    field("value", $.hex4_digits),
+    seq(
+      token.immediate("{"),
+      field("value", $.code_point),
+      token.immediate("}"),
+    ),
   );
 }
 
@@ -1557,17 +1581,16 @@ const lexical = {
     ),
   _escape: ($) =>
     choice(alias($._simple_escape, $.escape_sequence), $.escape_sequence),
+  hex2_digits: () => token.immediate(/[0-9a-fA-F]{2}/),
+  octal_escape_digits: () => token.immediate(/[0-3][0-7]{0,2}|[4-7][0-7]?/),
   escape_sequence: ($) =>
-    seq(
-      alias($._string_unicode_start, "\\u"),
-      choice(
-        field("value", $.hex4_digits),
-        seq(
-          token.immediate("{"),
-          field("value", $.code_point),
-          token.immediate("}"),
-        ),
+    choice(
+      seq(alias($._string_hex_start, "\\x"), field("value", $.hex2_digits)),
+      seq(
+        alias($._string_octal_start, "\\"),
+        field("value", $.octal_escape_digits),
       ),
+      seq(alias($._string_unicode_start, "\\u"), unicodeEscapeValue($)),
     ),
   boolean: () => choice("true", "false"),
   null: () => "null",
@@ -1577,11 +1600,7 @@ const lexical = {
 
 const regexpExternals = ($) => [
   $._decimal_start,
-  $._octal_zero,
-  $._octal_nonzero,
-  $._octal_zero_two,
-  $._octal_four_two,
-  $._octal_zero_three,
+  $._octal_start,
   $._identity_source,
   $._null_zero,
   $._hex_start,
@@ -1634,25 +1653,25 @@ function bracedQuantifier($) {
 function unicodeEscape($) {
   return choice(
     seq(
-      alias($._unicode_pair_start, "u"),
+      alias($._unicode_pair_start, "\\u"),
       field("digits", $.hex_lead_surrogate),
       alias($._unicode_pair_separator, "\\u"),
       field("digits", $.hex_trail_surrogate),
     ),
     seq(
-      alias($._unicode_lead_start, "u"),
+      alias($._unicode_lead_start, "\\u"),
       field("digits", $.hex_lead_surrogate),
     ),
     seq(
-      alias($._unicode_trail_start, "u"),
+      alias($._unicode_trail_start, "\\u"),
       field("digits", $.hex_trail_surrogate),
     ),
     seq(
-      alias($._unicode_non_surrogate_start, "u"),
+      alias($._unicode_non_surrogate_start, "\\u"),
       field("digits", $.hex_non_surrogate),
     ),
     seq(
-      alias($._unicode_code_point_start, "u"),
+      alias($._unicode_code_point_start, "\\u"),
       field("opening", "{"),
       field("digits", $.code_point),
       field("closing", "}"),
@@ -1694,23 +1713,27 @@ function classRangesRules(unicode) {
     class_atom: ($) => choice("-", $.class_atom_no_dash),
     class_atom_no_dash: ($) =>
       choice(
-        alias(new RustRegex(String.raw`[^\\\]-]`), $.public_source_character),
+        alias(
+          new RustRegex(String.raw`[^\r\n\u2028\u2029\\\]-]`),
+          $.public_source_character,
+        ),
         alias($._rx_nul, $.public_source_character),
-        seq("\\", $.class_escape),
+        alias($._rx_supplementary, $.public_source_character),
+        $.class_escape,
         ...(!unicode ? [alias($._class_literal_backslash, "\\")] : []),
       ),
     class_escape: ($) =>
       choice(
-        "b",
+        "\\b",
         $.character_class_escape,
         $.character_escape,
         ...(unicode
-          ? ["-"]
-          : [seq(alias($._class_control_start, "c"), $.class_control_letter)]),
+          ? ["\\-"]
+          : [
+              seq(alias($._class_control_start, "\\c"), $.class_control_letter),
+            ]),
       ),
-    ...(!unicode
-      ? { class_control_letter: ($) => choice($.decimal_digit, "_") }
-      : {}),
+    ...(!unicode ? { class_control_letter: () => /[0-9_]/ } : {}),
   };
 }
 
@@ -1751,7 +1774,7 @@ function classSetRules() {
           optional($.class_set_expression),
           field("closing", "]"),
         ),
-        seq("\\", $.character_class_escape),
+        $.character_class_escape,
       ),
     class_string_disjunction: ($) =>
       seq(
@@ -1766,11 +1789,11 @@ function classSetRules() {
     class_set_character: ($) =>
       choice(
         alias($._class_set_raw_character, $.public_source_character),
-        seq("\\", $.character_escape),
-        seq("\\", $.class_set_reserved_punctuator),
+        $.character_escape,
+        $.class_set_reserved_punctuator,
         "\\b",
       ),
-    class_set_reserved_punctuator: () => /[&\-!#%,:;<=>@`~]/,
+    class_set_reserved_punctuator: () => /\\[&\-!#%,:;<=>@`~]/,
   };
 }
 
@@ -1778,36 +1801,31 @@ const regexpNumericRules = {
   quantifier: ($) => seq($.quantifier_prefix, optional(field("modifier", "?"))),
   quantifier_prefix: ($) =>
     choice(field("operator", choice("*", "+", "?")), bracedQuantifier($)),
-  decimal_digits: ($) => repeat1($.decimal_digit),
+  decimal_digits: () => /[0-9]+/,
   decimal_escape: ($) =>
-    seq(
-      alias($._decimal_start, $.public_non_zero_digit),
-      optional($.decimal_digits),
-    ),
+    seq(alias($._decimal_start, "\\"), field("group", $.decimal_digits)),
   hex_escape_sequence: ($) =>
     seq(
-      alias($._hex_start, "x"),
-      field("digits", seq($.hex_digit, $.hex_digit)),
+      alias($._hex_start, "\\x"),
+      field("digits", alias(/[0-9A-Fa-f]{2}/, $.public_hex_digits)),
     ),
 };
 
 function regexpUnicodeEscapeRules(unicode) {
   return {
-    decimal_digit: () => token(prec(1, /[0-9]/)),
     reg_exp_unicode_escape_sequence: ($) =>
       unicode
         ? unicodeEscape($)
         : seq(
-            alias($._unicode_fixed_start, "u"),
+            alias($._unicode_fixed_start, "\\u"),
             field("digits", $.hex4_digits),
           ),
     hex_lead_surrogate: ($) => $.hex4_digits,
     hex_trail_surrogate: ($) => $.hex4_digits,
     hex_non_surrogate: ($) => $.hex4_digits,
-    hex4_digits: ($) => seq($.hex_digit, $.hex_digit, $.hex_digit, $.hex_digit),
+    hex4_digits: () => /[0-9A-Fa-f]{4}/,
     code_point: ($) => $.hex_digits,
-    hex_digits: ($) => repeat1($.hex_digit),
-    hex_digit: () => /[0-9A-Fa-f]/,
+    hex_digits: () => /[0-9A-Fa-f]+/,
     ...(unicode
       ? {
           unicode_property_value_expression: ($) =>
@@ -1819,17 +1837,13 @@ function regexpUnicodeEscapeRules(unicode) {
               ),
               $.lone_unicode_property_name_or_value,
             ),
-          unicode_property_name: ($) => $.unicode_property_name_characters,
-          unicode_property_name_characters: ($) =>
-            repeat1($.unicode_property_name_character),
-          unicode_property_name_character: ($) => choice($.ascii_letter, "_"),
-          unicode_property_value: ($) => $.unicode_property_value_characters,
+          _property_word: () => /[A-Za-z_]+/,
+          _property_with_digits: () => /[A-Za-z_]*[0-9][A-Za-z_0-9]*/,
+          unicode_property_name: ($) => $._property_word,
+          unicode_property_value: ($) =>
+            choice($._property_word, $._property_with_digits),
           lone_unicode_property_name_or_value: ($) =>
-            $.unicode_property_value_characters,
-          unicode_property_value_characters: ($) =>
-            repeat1($.unicode_property_value_character),
-          unicode_property_value_character: ($) =>
-            choice($.unicode_property_name_character, $.decimal_digit),
+            choice($._property_word, $._property_with_digits),
         }
       : {}),
   };
@@ -1845,20 +1859,6 @@ function definitions(mode) {
   const patternCharacterName = unicode
     ? "pattern_character"
     : "extended_pattern_character";
-  const identifierChar = ($, character) =>
-    choice(
-      character,
-      $.unicode_surrogate_pair,
-      seq(
-        "\\",
-        unicode
-          ? $.reg_exp_unicode_escape_sequence
-          : alias(
-              $._identifier_unicode_escape_sequence,
-              $.public_reg_exp_unicode_escape_sequence,
-            ),
-      ),
-    );
   return {
     pattern: ($) => field("body", $.disjunction),
     disjunction: ($) => alternation($.alternative),
@@ -1905,7 +1905,7 @@ function definitions(mode) {
       choice(
         $[patternCharacterName],
         ".",
-        seq("\\", $.atom_escape),
+        $.atom_escape,
         $.character_class,
         seq(
           field("opening", "("),
@@ -1943,6 +1943,7 @@ function definitions(mode) {
           $.public_source_character,
         ),
         alias($._rx_nul, $.public_source_character),
+        alias($._rx_supplementary, $.public_source_character),
         ...(!unicode
           ? [alias($._literal_open_brace, $.public_source_character)]
           : []),
@@ -1955,87 +1956,93 @@ function definitions(mode) {
         field("closing", ">"),
       ),
     reg_exp_identifier_name: ($) =>
-      seq($.reg_exp_identifier_start, repeat($.reg_exp_identifier_part)),
-    reg_exp_identifier_start: ($) => identifierChar($, $.identifier_start_char),
-    reg_exp_identifier_part: ($) => identifierChar($, $.identifier_part_char),
-    identifier_start_char: ($) => choice($.unicode_id_start, "$", "_"),
-    identifier_part_char: ($) => choice($.unicode_id_continue, "$"),
-    unicode_id_start: () => new RustRegex(regexIdentifierStart),
-    unicode_id_continue: () => new RustRegex(regexIdentifierContinue),
-    unicode_surrogate_pair: () => /[\u{10000}-\u{10ffff}]/u,
-    regular_expression_modifiers: ($) => repeat1($.regular_expression_modifier),
-    regular_expression_modifier: () => /[ims]/,
+      choice(
+        $.identifier_text,
+        seq(
+          optional($.identifier_text),
+          repeat1(
+            seq(
+              unicode
+                ? $.reg_exp_unicode_escape_sequence
+                : alias(
+                    $._identifier_unicode_escape_sequence,
+                    $.public_reg_exp_unicode_escape_sequence,
+                  ),
+              optional(
+                alias($._identifier_part_text, $.public_identifier_text),
+              ),
+            ),
+          ),
+        ),
+      ),
+    identifier_text: ($) =>
+      seq(
+        choice($._identifier_start, $._rx_supplementary),
+        optional($._identifier_part_text),
+      ),
+    _identifier_start: () =>
+      token(choice(new RustRegex(regexIdentifierStart), "$", "_")),
+    _identifier_part_text: ($) =>
+      repeat1(
+        choice(
+          token(repeat1(choice(new RustRegex(regexIdentifierContinue), "$"))),
+          $._rx_supplementary,
+        ),
+      ),
+    regular_expression_modifiers: () => /[ims]+/,
     ...regexpNumericRules,
     ...(unicode ? unicodeRegexpEscapes : ordinaryRegexpEscapes),
     atom_escape: ($) =>
       choice(
-        field("group", $.decimal_escape),
+        $.decimal_escape,
         $.character_class_escape,
         $.character_escape,
-        seq(alias($._named_reference_start, "k"), $.group_name),
+        seq(alias($._named_reference_start, "\\k"), $.group_name),
       ),
     character_escape: ($) =>
       choice(
         $.control_escape,
-        seq(alias($._control_start, "c"), $.ascii_letter),
-        alias($._null_zero, "0"),
+        seq(alias($._control_start, "\\c"), $.ascii_letter),
+        alias($._null_zero, "\\0"),
         $.hex_escape_sequence,
         $.reg_exp_unicode_escape_sequence,
         $.identity_escape,
         ...(!unicode ? [$.legacy_octal_escape_sequence] : []),
       ),
-    control_escape: () => /[fnrtv]/,
+    control_escape: () => /\\[fnrtv]/,
     ascii_letter: () => /[A-Za-z]/,
     ...(!unicode ? { _identifier_unicode_escape_sequence: unicodeEscape } : {}),
     identity_escape: ($) =>
       unicode
-        ? choice($.syntax_character, "/")
+        ? choice($.syntax_character, "\\/")
         : $.source_character_identity_escape,
     ...(unicode
-      ? { syntax_character: () => token(choice(..."^$\\.*+?()[]{}|")) }
+      ? {
+          syntax_character: () =>
+            token(seq("\\", choice(..."^$\\.*+?()[]{}|"))),
+        }
       : {}),
     ...(!unicode
       ? {
           source_character_identity_escape: ($) =>
-            alias($._identity_source, $.public_source_character),
+            choice($._identity_source, /\\[89]/),
           legacy_octal_escape_sequence: ($) =>
-            field(
-              "digits",
-              choice(
-                alias($._octal_zero, "0"),
-                $.non_zero_octal_digit,
-                seq(
-                  alias($._octal_zero_two, $.public_zero_to_three),
-                  $.octal_digit,
-                ),
-                seq(
-                  alias($._octal_four_two, $.public_four_to_seven),
-                  $.octal_digit,
-                ),
-                seq(
-                  alias($._octal_zero_three, $.public_zero_to_three),
-                  $.octal_digit,
-                  $.octal_digit,
-                ),
-              ),
-            ),
-          non_zero_octal_digit: ($) =>
-            alias($._octal_nonzero, $.public_octal_digit),
-          octal_digit: () => /[0-7]/,
+            seq(alias($._octal_start, "\\"), field("digits", $.octal_digits)),
+          octal_digits: () => /[0-3][0-7]{0,2}|[4-7][0-7]?/,
         }
       : {}),
     character_class_escape: ($) =>
       unicode
         ? choice(
-            /[dDsSwW]/,
+            /\\[dDsSwW]/,
             seq(
-              choice("p", "P"),
+              choice("\\p", "\\P"),
               field("opening", "{"),
               $.unicode_property_value_expression,
               field("closing", "}"),
             ),
           )
-        : /[dDsSwW]/,
+        : /\\[dDsSwW]/,
     character_class: ($) =>
       seq(
         field("opening", "["),
@@ -2074,7 +2081,6 @@ function symbols($, mode, rules) {
 function regexpConflicts($) {
   return [
     [$._rx_ordinary_nonempty_class_ranges_no_dash],
-    [$._rx_u_unicode_property_name, $._rx_u_unicode_property_value_character],
     [$._rx_u_nonempty_class_ranges_no_dash],
   ];
 }
@@ -2127,16 +2133,22 @@ export default function defineGrammar(goal) {
     ],
     externals: ($) => [
       $._source_start,
-      $.hashbang_comment,
-      $._escaped_identifier,
-      $._escaped_reserved_identifier,
+      $._hashbang_start,
+      $._unicode_identifier,
+      $._escaped_identifier_start,
+      $._escaped_reserved_identifier_start,
       $._simple_escape,
       $._optional_chain_operator,
       $._rx_nul,
+      $._rx_supplementary,
       $._single_string,
       $._double_string,
       $._whitespace,
-      $.comment,
+      $._line_comment_start,
+      $._block_comment_start,
+      $.comment_text,
+      $._line_comment_end,
+      $._block_comment_end,
       $._template_chars,
       $._invalid_template_escape,
       $._rx_open_ordinary,
@@ -2156,15 +2168,22 @@ export default function defineGrammar(goal) {
       $._async_modifier,
       $._do_semicolon,
       $.private_identifier,
-      $._escaped_strict_name,
+      $._escaped_private_start,
+      $._private_name_text,
+      $.identifier_text,
+      $._identifier_escape_start,
+      $._identifier_end,
+      $._escaped_strict_name_start,
+      $._function_scope,
+      $._directive_scope,
       ...(script
         ? [
-            $._escaped_await,
-            $._sloppy_binding,
-            $._sloppy_yield,
+            $._escaped_await_start,
+            $._sloppy_binding_word,
+            $._sloppy_binding_start,
+            $._sloppy_yield_word,
+            $._sloppy_yield_start,
             $._with_statement_keyword,
-            $._function_scope,
-            $._directive_scope,
             $._class_scope,
             $._scope_end,
             $._annex_function_start,
@@ -2187,6 +2206,8 @@ export default function defineGrammar(goal) {
       $._hex_run,
       $._octal_run,
       $._binary_run,
+      $._string_hex_start,
+      $._string_octal_start,
       $._string_unicode_start,
       $.hex4_digits,
       $.code_point,
@@ -2219,13 +2240,32 @@ export default function defineGrammar(goal) {
                 ),
           ),
         ),
+      hashbang_comment: ($) =>
+        seq(
+          alias($._hashbang_start, "#!"),
+          optional($.comment_text),
+          $._line_comment_end,
+        ),
+      comment: ($) =>
+        choice(
+          seq(
+            alias($._line_comment_start, $.comment_marker),
+            optional($.comment_text),
+            $._line_comment_end,
+          ),
+          seq(
+            alias($._block_comment_start, $.comment_marker),
+            optional($.comment_text),
+            alias($._block_comment_end, "*/"),
+          ),
+        ),
       ...(script ? {} : modules),
       _dot_property: ($) =>
         seq(".", field("property", $._member_property_identifier)),
       _super_dot_property: ($) =>
         seq(".", field("property", $._identifier_name)),
       _member_property_identifier: ($) =>
-        choice($._identifier_name, $.private_identifier),
+        choice($._identifier_name, $._private_name),
       _identifier_name: ($) =>
         choice(
           script ? $._ordinary__identifier : $._identifier,
@@ -2247,6 +2287,56 @@ export default function defineGrammar(goal) {
           ),
         ),
       ...createContextRules(script),
+
+      _escaped_identifier: ($) =>
+        choice(
+          $._unicode_identifier,
+          seq($._escaped_identifier_start, $._identifier_body),
+        ),
+      _escaped_reserved_identifier: ($) =>
+        seq($._escaped_reserved_identifier_start, $._identifier_body),
+      _escaped_strict_name: ($) =>
+        seq($._escaped_strict_name_start, $._identifier_body),
+      ...(script
+        ? {
+            _escaped_await: ($) =>
+              seq($._escaped_await_start, $._identifier_body),
+            _sloppy_binding: ($) =>
+              choice(
+                $._sloppy_binding_word,
+                seq($._sloppy_binding_start, $._identifier_body),
+              ),
+            _sloppy_yield: ($) =>
+              choice(
+                $._sloppy_yield_word,
+                seq($._sloppy_yield_start, $._identifier_body),
+              ),
+          }
+        : {}),
+      _private_name: ($) =>
+        choice(
+          $.private_identifier,
+          alias($._escaped_private, $.private_identifier),
+        ),
+      _escaped_private: ($) =>
+        seq(
+          $._escaped_private_start,
+          field("part", alias($._private_name_text, $.identifier_text)),
+          repeat($._identifier_part),
+          $._identifier_end,
+        ),
+      _identifier_body: ($) =>
+        seq(repeat1($._identifier_part), $._identifier_end),
+      _identifier_part: ($) =>
+        field(
+          "part",
+          choice(
+            $.identifier_text,
+            alias($._identifier_escape, $.escape_sequence),
+          ),
+        ),
+      _identifier_escape: ($) =>
+        seq(alias($._identifier_escape_start, "\\u"), unicodeEscapeValue($)),
       identifier: () => word,
       ...(!script
         ? {

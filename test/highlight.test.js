@@ -47,6 +47,29 @@ function renderedCaptures(html, source) {
 }
 
 for (const [goal, language] of Object.entries({ js_module, js_script })) {
+  test(`${goal}: class members keep name roles distinct from async and generator keywords`, () => {
+    const source = 'class C { async *"items"() { yield await task; } }';
+    const root = createParser(language).parse(source).rootNode;
+    assert.equal(root.hasError, false);
+    const query = new Parser.Query(language, language.HIGHLIGHTS_QUERY);
+    const roles = new Map();
+    for (const { name, node } of query.captures(root)) {
+      if (["class", "async", "items", "yield", "await"].includes(node.text)) {
+        roles.set(node.startIndex, [node.text, name]);
+      }
+    }
+    assert.deepEqual(
+      [...roles.values()],
+      [
+        ["class", "keyword.type"],
+        ["async", "keyword.coroutine"],
+        ["items", "function.method"],
+        ["yield", "keyword.return"],
+        ["await", "keyword.coroutine"],
+      ],
+    );
+  });
+
   test(`${goal}: a bare backslash has no escape role outside a regular expression`, () => {
     const parser = createParser(language);
     const query = new Parser.Query(language, language.HIGHLIGHTS_QUERY);
@@ -56,7 +79,9 @@ for (const [goal, language] of Object.entries({ js_module, js_script })) {
       ["/\\d/;", "character.special"],
     ]) {
       const captures = query.captures(parser.parse(source).rootNode);
-      const backslash = captures.findLast(({ node }) => node.text === "\\");
+      const backslash = captures.findLast(({ node }) =>
+        node.text.startsWith("\\"),
+      );
       assert.equal(backslash?.name ?? "", expected, source);
     }
   });
@@ -85,7 +110,7 @@ for (const [goal, language] of Object.entries({ js_module, js_script })) {
   test(`${goal}: number and string escape captures cover the individual source leaves`, () => {
     const parser = createParser(language);
     const root = parser.parse(
-      String.raw`0xCA_FEn; 1.25E-3; "\u{1F600}\u0041\n";`,
+      String.raw`0xCA_FEn; 1.25E-3; "\u{1F600}\u0041\x41\n";`,
     ).rootNode;
     const captures = new Parser.Query(
       language,
@@ -93,7 +118,10 @@ for (const [goal, language] of Object.entries({ js_module, js_script })) {
     ).captures(root);
     for (const [name, expected] of [
       ["number", ["0x", "CA", "_", "FE", "n", "1", ".", "25", "E", "-", "3"]],
-      ["string.escape", ["\\u", "{", "1F600", "}", "\\u", "0041", "\\n"]],
+      [
+        "string.escape",
+        ["\\u", "{", "1F600", "}", "\\u", "0041", "\\x", "41", "\\n"],
+      ],
     ]) {
       const nodes = captures
         .filter((capture) => capture.name === name)
@@ -105,7 +133,78 @@ for (const [goal, language] of Object.entries({ js_module, js_script })) {
       assert.ok(nodes.every((node) => node.childCount === 0));
     }
   });
+
+  test(`${goal}: escaped names keep the role of their owner`, () => {
+    const source = String.raw`class C { f\u0069eld = 1; m\u0065thod() {} get g\u0065t() {} }
+({ k\u0065y: o.c\u0061ll(), k: o.t\u0061g${"`t`"} });
+({ p\u0061ir: v } = o);
+const { p\u0061ttern: w } = o;`;
+    const root = createParser(language).parse(source).rootNode;
+    assert.equal(root.hasError, false);
+    const query = new Parser.Query(language, language.HIGHLIGHTS_QUERY);
+    const roles = new Map();
+    for (const { name, node } of query.captures(root)) {
+      if (node.type === "identifier_text") {
+        roles.set(node.startIndex, [node.text, name]);
+      }
+    }
+    assert.deepEqual(
+      [...roles.values()],
+      [
+        ["f", "variable.member"],
+        ["eld", "variable.member"],
+        ["m", "function.method"],
+        ["thod", "function.method"],
+        ["g", "function.method"],
+        ["t", "function.method"],
+        ["k", "property"],
+        ["y", "property"],
+        ["c", "function.method.call"],
+        ["ll", "function.method.call"],
+        ["t", "function.method.call"],
+        ["g", "function.method.call"],
+        ["p", "property"],
+        ["ir", "property"],
+        ["p", "property"],
+        ["ttern", "property"],
+      ],
+    );
+  });
 }
+
+test("Script field initializers distinguish calls to await from coroutine keywords", () => {
+  const source =
+    "class A { static x = await(v); } async function* g() { class B { x = yield await(v); } }";
+  const root = createParser(js_script).parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  const roles = new Map();
+  const query = new Parser.Query(js_script, js_script.HIGHLIGHTS_QUERY);
+  for (const { name, node } of query.captures(root)) {
+    if (node.text === "await" || node.text === "yield")
+      roles.set(node.startIndex, [node.text, name]);
+  }
+  assert.deepEqual(
+    [...roles.values()],
+    [
+      ["await", "function.call"],
+      ["yield", "keyword.return"],
+      ["await", "keyword.coroutine"],
+    ],
+  );
+});
+
+test("Module import attribute keys keep the property role when escaped", () => {
+  const root = createParser(js_module).parse(
+    String.raw`import x from "m" with { t\u0079pe: "json" };`,
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  const query = new Parser.Query(js_module, js_module.HIGHLIGHTS_QUERY);
+  const roles = new Map();
+  for (const { name, node } of query.captures(root)) {
+    if (node.type === "identifier_text") roles.set(node.startIndex, name);
+  }
+  assert.deepEqual([...roles.values()], ["property", "property"]);
+});
 
 test("The CLI highlights Module and Script source by leaf with the selected scope", () => {
   using runner = createTreeSitter();
@@ -145,7 +244,7 @@ test("The CLI highlights Module and Script source by leaf with the selected scop
       [" "],
       ["for", "keyword.repeat"],
       [" "],
-      ["await", "keyword.repeat"],
+      ["await", "keyword.coroutine"],
       ["(", "punctuation.bracket"],
       ["x", "variable"],
       [" "],
@@ -353,4 +452,49 @@ test("The CLI highlights Module and Script source by leaf with the selected scop
     [" "],
     ["<!-- note", "comment"],
   ]);
+});
+
+test("Unicode property name, separator and value have distinct captures", () => {
+  for (const language of [js_module, js_script]) {
+    const parser = createParser(language);
+    const query = new Parser.Query(language, language.HIGHLIGHTS_QUERY);
+    for (const flags of ["u", "v"]) {
+      const root = parser.parse(`/\\p{Script=Greek}/${flags};`).rootNode;
+      const final = new Map(
+        query.captures(root).map(({ node, name }) => [node.text, name]),
+      );
+      assert.deepEqual(
+        ["\\p", "Script", "=", "Greek"].map((key) => final.get(key)),
+        [
+          "character.special",
+          "character.special",
+          "punctuation.delimiter",
+          "character.special",
+        ],
+      );
+    }
+  }
+});
+
+test("comments capture only their original leaves", () => {
+  for (const lang of [js_module, js_script]) {
+    const root = createParser(lang).parse("#!run\n/* note */ x; //y").rootNode;
+    assert.equal(root.hasError, false);
+    const query = new Parser.Query(lang, lang.HIGHLIGHTS_QUERY);
+    assert.deepEqual(
+      query
+        .captures(root)
+        .filter(({ name }) => name === "comment")
+        .map(({ node }) => [node.text, node.childCount]),
+      [
+        ["#!", 0],
+        ["run", 0],
+        ["/*", 0],
+        [" note ", 0],
+        ["*/", 0],
+        ["//", 0],
+        ["y", 0],
+      ],
+    );
+  }
 });

@@ -4,7 +4,15 @@ import { js_module, js_script } from "../bindings/node/index.js";
 import { createParser } from "./support/parser.js";
 
 for (const [goal, language] of Object.entries({ js_module, js_script })) {
-  test(`${goal} regular expression flags preserve the pattern body, surrogate pair and lazy modifier`, () => {
+  test(`${goal} an unclosed character class cannot consume a line terminator`, () => {
+    const parser = createParser(language);
+    for (const end of ["\n", "\r", "\u2028", "\u2029"]) {
+      const source = `/[a/[b${end}]/;`;
+      assert.equal(parser.parse(source).rootNode.hasError, true, source);
+    }
+  });
+
+  test(`${goal} regular expression flags preserve the pattern body, supplementary identifier and lazy modifier`, () => {
     const parser = createParser(language);
     for (const flags of ["", "u", "v"]) {
       const root = parser.parse(`/(?<😀>a)\\1{2}?/${flags};`).rootNode;
@@ -15,7 +23,7 @@ for (const [goal, language] of Object.entries({ js_module, js_script })) {
         "regex_disjunction",
       );
       assert.equal(
-        pattern.descendantsOfType("regex_unicode_surrogate_pair")[0].text,
+        pattern.descendantsOfType("regex_identifier_text")[0].text,
         "😀",
       );
       const [quantifier] = pattern.descendantsOfType("regex_quantifier");

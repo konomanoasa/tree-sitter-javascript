@@ -8,6 +8,43 @@ import { snapshot } from "./support/cst.js";
 import { createParser, replace } from "./support/parser.js";
 
 const cases = [
+  ...[js_module, js_script].map((language) => ({
+    name:
+      language === js_module
+        ? "Module restores a Unicode regexp with slashes inside a character class"
+        : "Script restores a Unicode regexp with slashes inside a character class",
+    language,
+    initial: "const r = /[a/[b/[c]/u;",
+    edits: [
+      ["c]/u;", "c", true],
+      ["[c", "[c]/u;", false],
+    ],
+  })),
+  ...[js_module, js_script].map((language) => ({
+    name:
+      language === js_module
+        ? "Module restores a block comment before a regexp"
+        : "Script restores a block comment before a regexp",
+    language,
+    initial: "/*note*/ /a/.test(s);",
+    edits: [
+      ["note*/", "note*", true],
+      ["note*", "note*/", false],
+    ],
+  })),
+  ...[js_module, js_script].map((language) => ({
+    name:
+      language === js_module
+        ? "Module reclassifies a property when the Unicode flag changes"
+        : "Script reclassifies a property when the Unicode flag changes",
+    language,
+    initial: "/\\p{Script=Greek}/u;",
+    edits: [
+      ["/u;", "/;", false],
+      ["/;", "/v;", false],
+      ["/v;", "/u;", false],
+    ],
+  })),
   {
     language: js_script,
     name: "An async arrow head follows edits to the enclosing generator marker",
@@ -64,16 +101,42 @@ const cases = [
     ],
   },
   {
-    name: "Editing the enclosing function changes the computed name independently of the field initializer",
+    name: "Module checks simple parameters only while the string is a use strict directive",
+    language: js_module,
+    initial: 'function f(x = 0) { "use strict"\n+1; return x; }',
+    edits: [
+      ["+1;", ";", true],
+      ["x = 0", "x", false],
+      ["(x)", "([x])", true],
+      ['"use strict"', '"other"', false],
+    ],
+  },
+  {
+    name: "Module field names and initializers inherit the enclosing function's Yield and Await",
+    language: js_module,
     initial:
       "async function f(){class C{[await key] = async () => await value;}}",
     edits: [
-      ["async () => ", "", true],
+      ["async () => ", "", false],
       ["await value", "value", false],
       ["async function", "function*", true],
       ["await key", "yield key", false],
-      ["= value", "= yield value", true],
+      ["= value", "= yield value", false],
       ["= yield value", "= function*(){yield value;}", false],
+      ["yield key", "key", false],
+      ["function* f", "function f", false],
+    ],
+  },
+  {
+    name: "Script reclassifies an unchanged await call when its enclosing function becomes async",
+    language: js_script,
+    initial: "function f(){class C{static x = await(v);}}",
+    edits: [
+      ["function f", "async function f", false],
+      ["static x", "x", false],
+      ["(v)", "()", true],
+      ["async function f", "function f", false],
+      ["x =", "static x =", false],
     ],
   },
   {
@@ -230,8 +293,9 @@ const cases = [
 ];
 for (const entry of cases) {
   test(entry.name, () => {
-    const parser = createParser(entry.language);
-    const reference = createParser(entry.language);
+    const language = "language" in entry ? entry.language : js_module;
+    const parser = createParser(language);
+    const reference = createParser(language);
     let source = entry.initial;
     let tree = parser.parse(source);
     assert.equal(tree.rootNode.hasError, false);

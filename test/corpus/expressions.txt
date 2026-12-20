@@ -91,6 +91,8 @@ An object assignment rest property requires a simple target
 
 ---
 
+
+
 ==================
 Logical assignment requires a simple target even in a non-strict Script
 :language(js_script)
@@ -99,6 +101,8 @@ Logical assignment requires a simple target even in a non-strict Script
 f() ||= 1;
 
 ---
+
+
 
 ==================
 A constructor call cannot be an assignment target
@@ -109,6 +113,8 @@ new F() = 1;
 
 ---
 
+
+
 ==================
 A class method cannot assign to a function call
 :language(js_script)
@@ -118,6 +124,8 @@ class C { m() { (f()) = 1; } }
 
 ---
 
+
+
 ==================
 A bare yield cannot be the array assignment target of a defaulted async parameter
 :language(js_script)
@@ -126,6 +134,8 @@ A bare yield cannot be the array assignment target of a defaulted async paramete
 function* g(){ async ([yield] = xs) => 0; }
 
 ---
+
+
 
 ==================
 Parentheses allow logical OR on the right of coalescing
@@ -172,6 +182,8 @@ a ?? b || c;
 
 ---
 
+
+
 ==================
 An async arrow in Script cannot bind await in a parenthesized head
 :language(js_script)
@@ -181,6 +193,8 @@ async (await) => 1;
 
 ---
 
+
+
 ==================
 An unparenthesized unary operand cannot precede exponentiation
 :language(js_module)
@@ -189,6 +203,8 @@ An unparenthesized unary operand cannot precede exponentiation
 -x ** y;
 
 ---
+
+
 
 ==================
 A call to async inside a generator can take a yield expression
@@ -288,6 +304,8 @@ A doubled sign after a literal cannot split into binary and unary operators
 
 ---
 
+
+
 ==================
 A word operator cannot be a prefix of an escaped identifier
 :language(js_module)
@@ -296,6 +314,8 @@ A word operator cannot be a prefix of an escaped identifier
 value instanceof\u{54};
 
 ---
+
+
 
 ==================
 Whitespace separates binary plus from a prefix increment
@@ -322,6 +342,8 @@ A decrement token cannot split across a parenthesized target and an index
 
 ---
 
+
+
 ==================
 An optional call cannot be an update target
 :language(js_script)
@@ -331,6 +353,8 @@ f?.()++;
 
 ---
 
+
+
 ==================
 Module rejects a call as an update operand
 :language(js_module)
@@ -339,6 +363,8 @@ Module rejects a call as an update operand
 ++f();
 
 ---
+
+
 
 ==================
 A private brand test accepts a shift on its right and binds before equality
@@ -377,6 +403,8 @@ A private brand test cannot be the unparenthesized operand of a shift
 class C { #p; has(obj) { return 1 << #p in obj; } }
 
 ---
+
+
 
 ==================
 An ordinary function inside an async arrow default can refer to await
@@ -477,7 +505,9 @@ function f() {
     body: (statement_block
       (expression_statement
         expression: (meta_property
-          (comment)))
+          (comment
+            (comment_marker)
+            (comment_text))))
       (expression_statement
         expression: (new_expression
           constructor: (number
@@ -521,6 +551,8 @@ obj?.key
 
 ---
 
+
+
 ==================
 A line break inside new.target does not permit ASI after target
 :language(js_module)
@@ -533,6 +565,8 @@ function f() {
 
 ---
 
+
+
 ==================
 Destructuring requires a simple target even in a non-strict Script
 :language(js_script)
@@ -541,6 +575,8 @@ Destructuring requires a simple target even in a non-strict Script
 [f()] = xs;
 
 ---
+
+
 
 ==================
 A generator excludes an escaped yield binding in an async arrow head
@@ -551,6 +587,8 @@ function* g(){ async (yi\u0065ld) => 0; }
 
 ---
 
+
+
 ==================
 An async generator excludes a shorthand yield binding in an async arrow head
 :language(js_script)
@@ -559,6 +597,8 @@ An async generator excludes a shorthand yield binding in an async arrow head
 async function* g(){ async ({yield}) => 0; }
 
 ---
+
+
 
 ==================
 A generator excludes a defaulted shorthand yield binding in an async arrow head
@@ -569,6 +609,8 @@ function* g(){ async ({yield = 1}) => 0; }
 
 ---
 
+
+
 ==================
 A yield expression with an identifier operand cannot be reinterpreted as an async parameter default
 :language(js_script)
@@ -577,6 +619,8 @@ A yield expression with an identifier operand cannot be reinterpreted as an asyn
 function* g(){ async (x = yield y) => 0; }
 
 ---
+
+
 
 ==================
 An ordinary arrow nested in an async parameter default retains its generator binding restriction
@@ -587,6 +631,8 @@ function* g(){ async (x = (yield) => 0) => 0; }
 
 ---
 
+
+
 ==================
 A strict generator excludes bare yield in an async arrow parameter
 :language(js_script)
@@ -595,6 +641,8 @@ A strict generator excludes bare yield in an async arrow parameter
 function* g(){ "use strict"; async (yield) => 0; }
 
 ---
+
+
 
 ==================
 Layout after new and a dot cannot precede fraction digits

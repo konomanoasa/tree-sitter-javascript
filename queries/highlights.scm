@@ -10,9 +10,19 @@
 
 [
   (namespace_import
-    alias: (identifier) @module)
+    alias: [
+      (identifier
+        !part) @module
+      (identifier
+        (identifier_text) @module)
+    ])
   (namespace_export
-    alias: (identifier) @module)
+    alias: [
+      (identifier
+        !part) @module
+      (identifier
+        (identifier_text) @module)
+    ])
   (namespace_export
     alias: (string
       (string_content) @module))
@@ -20,7 +30,10 @@
 
 (import_attribute
   key: [
-    (identifier) @property
+    (identifier
+      !part) @property
+    (identifier
+      (identifier_text) @property)
     (string
       (string_content) @property)
   ])

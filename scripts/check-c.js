@@ -119,19 +119,25 @@ function llvmCommands() {
 }
 
 function checkExternalTokenOrder(clang, directory, src) {
-  const grammar = JSON.parse(
-    readFileSync(join(root, src, "grammar.json"), "utf8"),
-  );
+  const grammar = JSON.parse(readFileSync(join(src, "grammar.json"), "utf8"));
   const assertions = grammar.externals.map(
-    (token, index) =>
-      `typedef char external_${index}[${tokenName(token)} == ${index} ? 1 : -1];`,
+    (external, index) =>
+      `typedef char external_${index}[${tokenName(external)} == ${index} ? 1 : -1];`,
   );
   assertions.push(
     `typedef char external_count[TOKEN_COUNT == ${grammar.externals.length} ? 1 : -1];`,
   );
   const path = join(directory, "token-order.c");
   writeFileSync(path, ['#include "tokens.h"', ...assertions, ""].join("\n"));
-  run(clang, ["-std=c99", ...warnings, `-I${src}`, "-fsyntax-only", path]);
+  for (const standard of ["c99", "c17"])
+    run(clang, [
+      `-std=${standard}`,
+      ...warnings,
+      "-I",
+      src,
+      "-fsyntax-only",
+      path,
+    ]);
 }
 
 function checkAllocatorSymbols(clang, directory, scanner) {
@@ -175,7 +181,10 @@ function main(args) {
   const { clang, clangd, clangFormat } = testing
     ? {
         clang: findExecutable(
-          process.env.CC ?? "cc",
+          process.env.CC ??
+            (process.platform === "darwin"
+              ? "/opt/homebrew/opt/llvm/bin/clang"
+              : "clang"),
           (process.env.PATH ?? "").split(delimiter),
         ),
         clangd: "",
@@ -206,7 +215,7 @@ function main(args) {
       return;
     }
     for (const { path } of grammars)
-      checkExternalTokenOrder(clang, directory, join(path, "src"));
+      checkExternalTokenOrder(clang, directory, join(root, path, "src"));
     const sanitizer =
       mode === "--sanitize"
         ? [

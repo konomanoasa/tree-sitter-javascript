@@ -47,7 +47,9 @@ b*/ x}
     parameters: (formal_parameters)
     body: (statement_block
       (return_statement
-        (comment))
+        (comment
+          (comment_marker)
+          (comment_text)))
       (expression_statement
         expression: (identifier)))))
 
@@ -99,7 +101,9 @@ function* f() {
           argument: (member_expression
             object: (identifier)
             property: (yield_expression)
-            (comment))))
+            (comment
+              (comment_marker)
+              (comment_text)))))
       (expression_statement
         expression: (identifier)))))
 
@@ -152,6 +156,8 @@ A module cannot return from a nested block
 
 ---
 
+
+
 ==================
 A static block does not inherit Return from an enclosing function
 :language(js_module)
@@ -161,6 +167,8 @@ function f() { class C { static { return; } } }
 
 ---
 
+
+
 ==================
 An async arrow head cannot use its enclosing generator's yield parameter
 :language(js_module)
@@ -169,6 +177,8 @@ An async arrow head cannot use its enclosing generator's yield parameter
 function* g() { const f = async (p = yield x) => p; }
 
 ---
+
+
 
 ==================
 Parentheses on the next line continue a call
@@ -214,6 +224,30 @@ label: let
   (statement_block))
 
 ==================
+A class setter takes one parameter without a trailing comma
+:language(js_module)
+:language(js_script)
+:error
+==================
+class C { set m(v,) {} }
+
+---
+
+
+
+==================
+An object setter takes one parameter without a trailing comma
+:language(js_module)
+:language(js_script)
+:error
+==================
+({ set m(v,) {} });
+
+---
+
+
+
+==================
 A line break before the property name preserves setter arity
 :language(js_module)
 :error
@@ -222,6 +256,8 @@ class C { set
   value() {} }
 
 ---
+
+
 
 ==================
 A with body cannot be a labelled function declaration
@@ -232,6 +268,8 @@ with (o) l: function f() {}
 
 ---
 
+
+
 ==================
 A line break after let in a single-statement body cannot precede an index
 :language(js_script)
@@ -241,6 +279,8 @@ if (ok) let
 [a] = b
 
 ---
+
+
 
 ==================
 An uninitialized binding can end before a parenthesized statement
@@ -299,6 +339,44 @@ A shorthand default belongs to the destructuring assignment
         right: (identifier)))))
 
 ==================
+A lexical declaration can bind the name using
+:language(js_module)
+==================
+let using = v;
+
+---
+
+(module
+  (lexical_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (identifier))))
+
+==================
+A block excludes using declarations
+:language(js_module)
+:language(js_script)
+:error
+==================
+{ using x = y; }
+
+---
+
+
+
+==================
+An async body excludes await using declarations
+:language(js_module)
+:language(js_script)
+:error
+==================
+async function f() { await using x = y; }
+
+---
+
+
+
+==================
 A const binding needs an initializer
 :language(js_module)
 :error
@@ -306,6 +384,8 @@ A const binding needs an initializer
 const x;
 
 ---
+
+
 
 ==================
 A destructuring declaration needs an initializer
@@ -316,6 +396,8 @@ let {x};
 
 ---
 
+
+
 ==================
 A strict binding cannot shadow eval
 :language(js_module)
@@ -324,6 +406,8 @@ A strict binding cannot shadow eval
 let eval;
 
 ---
+
+
 
 ==================
 Optional chains cannot be assignment targets
@@ -334,6 +418,8 @@ a?.b = 1;
 
 ---
 
+
+
 ==================
 A literal cannot be assigned
 :language(js_module)
@@ -342,6 +428,8 @@ A literal cannot be assigned
 1 = x;
 
 ---
+
+
 
 ==================
 The catch binding and the finalizer belong to the try statement
@@ -371,6 +459,8 @@ function f(){throw
 x}
 
 ---
+
+
 
 ==================
 An async function awaits within its body
@@ -472,6 +562,8 @@ function f(){await p;}
 
 ---
 
+
+
 ==================
 A directive applies to the function name and simple parameters
 :language(js_script)
@@ -481,6 +573,8 @@ function eval(x) { "use strict"; }
 
 ---
 
+
+
 ==================
 An inherited strict function cannot iterate into a call
 :language(js_script)
@@ -489,6 +583,8 @@ An inherited strict function cannot iterate into a call
 "use strict"; function f() { for (g() in o) {} }
 
 ---
+
+
 
 ==================
 A class field and a member reference preserve the private name
@@ -522,6 +618,8 @@ A class-private method cannot be declared in an object literal
 
 ---
 
+
+
 ==================
 A class method in a sloppy Script has strict bindings
 :language(js_script)
@@ -530,6 +628,8 @@ A class method in a sloppy Script has strict bindings
 class C { m(arguments) {} }
 
 ---
+
+
 
 ==================
 Updates separated by a line terminator start a prefix expression
@@ -553,10 +653,11 @@ A newline between parameters and an arrow is invalid
 :error
 ==================
 (x)
-:language(js_module)
 => x;
 
 ---
+
+
 
 ==================
 A do-while statement can end on the same line
@@ -627,7 +728,11 @@ for (l\u0065t.a of b);
     body: (break_statement))
   (for_of_statement
     left: (member_expression
-      object: (identifier)
+      object: (identifier
+        part: (identifier_text)
+        part: (escape_sequence
+          value: (hex4_digits))
+        part: (identifier_text))
       property: (identifier))
     right: (identifier)
     body: (empty_statement)))
@@ -678,10 +783,10 @@ class C {
           property: (identifier))))))
 
 ==================
-A computed field name inherits Yield while a static block supplies Await
+A computed field name and its initializer inherit Yield while a static block supplies Await
 :language(js_module)
 ==================
-function* g() { class C { [yield v] = x; static { await p; } } }
+function* g() { class C { [yield k] = yield v; static { await p; } } }
 
 ---
 
@@ -697,7 +802,8 @@ function* g() { class C { [yield v] = x; static { await p; } } }
             name: (computed_property_name
               (yield_expression
                 argument: (identifier)))
-            value: (identifier))
+            value: (yield_expression
+              argument: (identifier)))
           (class_static_block
             body: (statement_block
               (expression_statement
@@ -705,7 +811,7 @@ function* g() { class C { [yield v] = x; static { await p; } } }
                   argument: (identifier))))))))))
 
 ==================
-A Script instance field uses await as an operator in its computed name and a callee in its initializer
+A Script field in an async function inherits Await in both its computed name and its value
 :language(js_script)
 ==================
 async function f() { class C { [await key] = await(value); } }
@@ -724,37 +830,112 @@ async function f() { class C { [await key] = await(value); } }
             name: (computed_property_name
               (await_expression
                 argument: (identifier)))
-            value: (call_expression
-              function: (identifier)
-              arguments: (arguments
+            value: (await_expression
+              argument: (parenthesized_expression
                 (identifier)))))))))
 
 ==================
-A generator cannot yield in an instance field initializer
+Module fields inherit Await in a class expression
+:language(js_module)
+==================
+const C = class { x = await 1; static y = await v; };
+
+---
+
+(module
+  (lexical_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (class_expression
+        body: (class_body
+          (class_field
+            name: (identifier)
+            value: (await_expression
+              argument: (number
+                (decimal_digits))))
+          (class_field
+            name: (identifier)
+            value: (await_expression
+              argument: (identifier))))))))
+
+==================
+A static field in an async generator inherits both Yield and Await
+:language(js_script)
+==================
+async function* g() { class C { static x = yield await v; } }
+
+---
+
+(script
+  (async_generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (class_declaration
+        name: (identifier)
+        body: (class_body
+          (class_field
+            name: (identifier)
+            value: (yield_expression
+              argument: (await_expression
+                argument: (identifier)))))))))
+
+==================
+Script fields can call await when the surrounding code has no Await parameter
+:language(js_script)
+==================
+class C { static x = await(v); static = await(); }
+
+---
+
+(script
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (class_field
+        name: (identifier)
+        value: (call_expression
+          function: (identifier)
+          arguments: (arguments
+            (identifier))))
+      (class_field
+        name: (identifier)
+        value: (call_expression
+          function: (identifier)
+          arguments: (arguments))))))
+
+==================
+An await expression in a field requires an operand
+:language(js_script)
+:error
+==================
+async function f() { class C { x = await(); } }
+
+---
+
+
+
+==================
+Strict class code cannot use yield as an identifier
+:language(js_script)
+:error
+==================
+class C { x = yield; }
+
+---
+
+
+
+==================
+Module reserves await inside ordinary functions even when Await is disabled
 :language(js_module)
 :error
 ==================
-function* g() { class C { x = yield value; } }
+function f() { class C { x = await(v); } }
 
 ---
 
-==================
-An async function cannot await an operand in an instance field initializer
-:language(js_script)
-:error
-==================
-async function f() { class C { x = await value; } }
 
----
-
-==================
-A Script static field initializer reserves await as an identifier
-:language(js_script)
-:error
-==================
-class C { static x = await(value); }
-
----
 
 ==================
 An initialized var binding is allowed in a non-strict for-in head
@@ -802,6 +983,8 @@ function* g() { for (var k = yield in obj) {} }
 
 ---
 
+
+
 ==================
 A three-part for head shares the initialized var prefix
 :language(js_script)
@@ -827,6 +1010,8 @@ for (a in b; ; ) {}
 
 ---
 
+
+
 ==================
 A synchronous for-of excludes bare async even across line terminators
 :language(js_module)
@@ -837,6 +1022,8 @@ for (async /*
 
 ---
 
+
+
 ==================
 A Script for-of target cannot start with let
 :language(js_script)
@@ -845,6 +1032,8 @@ A Script for-of target cannot start with let
 for (let.a of b);
 
 ---
+
+
 
 ==================
 A Script for-await-of target cannot start with let
@@ -855,6 +1044,8 @@ async function f() { for await (let.a of b); }
 
 ---
 
+
+
 ==================
 A loop body cannot be a multiply labelled function declaration
 :language(js_script)
@@ -863,6 +1054,8 @@ A loop body cannot be a multiply labelled function declaration
 while (running) outer: inner: function f() {}
 
 ---
+
+
 
 ==================
 Private brand checks use a private identifier on the left of in
@@ -927,14 +1120,68 @@ A directive in a Script forbids with
 
 ---
 
+
+
 ==================
 A directive requires simple formal parameters
+:language(js_module)
 :language(js_script)
 :error
 ==================
 function f(x = 0) { "use strict"; }
 
 ---
+
+
+
+==================
+A directive following another directive excludes a destructured setter parameter
+:language(js_module)
+:language(js_script)
+:error
+==================
+class C { set m({x}) { "other"; "use strict"; } }
+
+---
+
+
+
+==================
+A directive excludes rest parameters on async arrows
+:language(js_module)
+:language(js_script)
+:error
+==================
+async (...xs) => { "use strict"; };
+
+---
+
+
+
+==================
+A continued string expression permits default parameters in strict code
+:language(js_module)
+==================
+async function f(x = y) { "use strict"
++z; return x; }
+
+---
+
+(module
+  (async_function_declaration
+    name: (identifier)
+    parameters: (formal_parameters
+      (assignment_pattern
+        left: (identifier)
+        right: (identifier)))
+    body: (statement_block
+      (expression_statement
+        expression: (binary_expression
+          left: (string
+            (string_content))
+          right: (identifier)))
+      (return_statement
+        argument: (identifier)))))
 
 ==================
 Switch cases retain their statements and default position
@@ -1010,6 +1257,8 @@ if (cond) async /* gap */ function f() {}
 
 ---
 
+
+
 ==================
 An if consequence cannot be a labelled function declaration
 :language(js_script)
@@ -1019,6 +1268,8 @@ if (ok) l: function f() {}
 
 ---
 
+
+
 ==================
 An else clause cannot be a labelled function declaration
 :language(js_script)
@@ -1027,6 +1278,8 @@ An else clause cannot be a labelled function declaration
 if (ok) {} else l: function f() {}
 
 ---
+
+
 
 ==================
 A strict if clause excludes a function declaration

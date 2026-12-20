@@ -145,6 +145,8 @@ A decimal integer cannot start a digit group after a leading zero
 0_1;
 ---
 
+
+
 ==================
 A fractional literal cannot take a BigInt suffix
 :language(js_module)
@@ -152,6 +154,8 @@ A fractional literal cannot take a BigInt suffix
 ==================
 1.0n;
 ---
+
+
 
 ==================
 A legacy integer cannot touch a non-ASCII identifier start
@@ -162,6 +166,8 @@ x = 00π;
 
 ---
 
+
+
 ==================
 A line beginning with a decimal fraction terminates a directive
 :language(js_script)
@@ -171,6 +177,8 @@ A line beginning with a decimal fraction terminates a directive
 .5; with (obj) {}
 
 ---
+
+
 
 ==================
 An inline decrement followed by greater-than remains an expression
@@ -197,7 +205,8 @@ true;
 ---
 
 (module
-  (hashbang_comment)
+  (hashbang_comment
+    (comment_text))
   (expression_statement
     expression: (boolean)))
 
@@ -231,6 +240,8 @@ Consecutive numeric separators are invalid
 
 ---
 
+
+
 ==================
 Whitespace before a hashbang is invalid
 :language(js_module)
@@ -242,6 +253,8 @@ true;
 
 ---
 
+
+
 ==================
 A numeric literal cannot touch the word operator that follows it
 :language(js_module)
@@ -251,6 +264,8 @@ A numeric literal cannot touch the word operator that follows it
 
 ---
 
+
+
 ==================
 A radix prefix at EOF requires a digit
 :language(js_module)
@@ -258,6 +273,8 @@ A radix prefix at EOF requires a digit
 ==================
 0x
 ---
+
+
 
 ==================
 A digit group cannot cross a line break after a separator
@@ -268,6 +285,8 @@ A digit group cannot cross a line break after a separator
 2];
 ---
 
+
+
 ==================
 A signed exponent at EOF requires a digit
 :language(js_module)
@@ -275,6 +294,8 @@ A signed exponent at EOF requires a digit
 ==================
 1E-
 ---
+
+
 
 ==================
 Identifier escapes retain their source spelling
@@ -286,7 +307,12 @@ Identifier escapes retain their source spelling
 
 (module
   (expression_statement
-    expression: (identifier)))
+    expression: (identifier
+      part: (escape_sequence
+        value: (code_point))
+      part: (identifier_text)
+      part: (escape_sequence
+        value: (hex4_digits)))))
 
 ==================
 Unicode 18 U+0558 starts an identifier and U+05C8 continues it in literal and escaped form
@@ -300,7 +326,11 @@ Unicode 18 U+0558 starts an identifier and U+05C8 continues it in literal and es
   (expression_statement
     expression: (identifier))
   (expression_statement
-    expression: (identifier)))
+    expression: (identifier
+      part: (escape_sequence
+        value: (hex4_digits))
+      part: (escape_sequence
+        value: (hex4_digits)))))
 
 ==================
 Fixed and braced Unicode escapes expose their original delimiters and digits
@@ -358,6 +388,8 @@ Unicode 18 continuation character U+05C8 cannot start an escaped identifier
 
 ---
 
+
+
 ==================
 An escape cannot start an identifier with a digit
 :language(js_module)
@@ -367,6 +399,8 @@ An escape cannot start an identifier with a digit
 
 ---
 
+
+
 ==================
 A reserved name remains reserved when escaped
 :language(js_module)
@@ -375,6 +409,8 @@ A reserved name remains reserved when escaped
 \u0069f;
 
 ---
+
+
 
 ==================
 Legacy numeric string escapes in sloppy strings remain escapes
@@ -387,7 +423,8 @@ Legacy numeric string escapes in sloppy strings remain escapes
 (script
   (expression_statement
     expression: (string
-      (escape_sequence)
+      (escape_sequence
+        value: (octal_escape_digits))
       (escape_sequence))))
 
 ==================
@@ -414,6 +451,8 @@ Out of range code point in a string
 
 ---
 
+
+
 ==================
 Strict strings reject legacy octal escapes
 :language(js_module)
@@ -423,6 +462,8 @@ Strict strings reject legacy octal escapes
 
 ---
 
+
+
 ==================
 A braced Unicode escape above the maximum code point is invalid in a string
 :language(js_module)
@@ -430,6 +471,8 @@ A braced Unicode escape above the maximum code point is invalid in a string
 ==================
 "\u{110000}";
 ---
+
+
 
 ==================
 A strict directive also restricts earlier strings in its prologue
@@ -440,6 +483,8 @@ A strict directive also restricts earlier strings in its prologue
 
 ---
 
+
+
 ==================
 A template has its own escape rules in sloppy code
 :language(js_script)
@@ -448,6 +493,8 @@ A template has its own escape rules in sloppy code
 `\1`;
 
 ---
+
+
 
 ==================
 A block comment spans a line terminator
@@ -465,7 +512,9 @@ b */ null;
       (decimal_digits)
       (exponent_part
         (decimal_digits))))
-  (comment)
+  (comment
+    (comment_marker)
+    (comment_text))
   (expression_statement
     expression: (null)))
 
@@ -482,7 +531,9 @@ A decimal and a word operator can meet across a block comment
     expression: (binary_expression
       left: (number
         (decimal_digits))
-      (comment)
+      (comment
+        (comment_marker)
+        (comment_text))
       right: (identifier))))
 
 ==================
@@ -499,8 +550,12 @@ x;
   (expression_statement
     expression: (string
       (string_content)))
-  (comment)
-  (comment)
+  (comment
+    (comment_marker)
+    (comment_text))
+  (comment
+    (comment_marker)
+    (comment_text))
   (expression_statement
     expression: (identifier)))
 
@@ -511,6 +566,8 @@ A radix prefix cannot cross a comment to reach its first digit
 ==================
 0b/*gap*/1;
 ---
+
+
 
 ==================
 A sloppy let identifier can own an index or precede a word operator

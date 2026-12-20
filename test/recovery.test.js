@@ -80,6 +80,13 @@ for (const [goal, language] of Object.entries({
       kept: both,
     })),
     {
+      name: "a missing class and regexp close before a line break preserves both declarations",
+      statement: "const r = /[/[/[]/;",
+      edit: ["[]/;", "[;"],
+      error: true,
+      kept: both,
+    },
+    {
       name: "repairing a group around a class containing a slash restores both declarations",
       statement: "const r = /([a/b])/;",
       edit: ["])/", "]/"],

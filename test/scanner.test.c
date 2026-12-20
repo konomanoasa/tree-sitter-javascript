@@ -145,6 +145,41 @@ static void test_recovery_only_supplies_an_unambiguous_regexp_delimiter(void) {
   }
 }
 
+static void test_overlapping_regexp_classes_mark_only_the_opening_slash(void) {
+  struct MockLexer mock;
+  ScannerState state = {0};
+  const int32_t pattern[] = {'/', '[', 'a', '/', '[', 'b', '/', '[', 'c'};
+  assert(scan_one(&state, &mock, pattern, COUNT(pattern), RX_OPEN_ORDINARY));
+  assert(mock.lexer.result_symbol == RX_OPEN_ORDINARY);
+  assert(mock.mark == 1 && state.regexp.has_inner_slash);
+}
+
+static void test_recovery_reuses_the_unterminated_class_lookahead(void) {
+  const int32_t text[] = {'/', '[', '/', '[', '/', '[', ';', '\n', 'x'};
+  const bool recovery[TOKEN_COUNT] = {[ERROR_SENTINEL] = true, [DIVIDE] = true};
+  struct MockLexer mock;
+  ScannerState state = {0};
+  assert(!scan_one(&state, &mock, text, COUNT(text), RX_OPEN_ORDINARY));
+  init_mock_lexer(&mock, text, COUNT(text));
+  assert(scan(&state, &mock.lexer, recovery));
+  assert(mock.lexer.result_symbol == DIVIDE && mock.mark == 1);
+  char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  for (size_t i = 2; i <= 4; i += 2) {
+    unsigned length = serialize(&state, buffer);
+    deserialize(&state, buffer, length);
+    assert(
+      !scan_one(&state, &mock, text + i, COUNT(text) - i, RX_OPEN_ORDINARY)
+    );
+    assert(mock.offset == 2);
+    init_mock_lexer(&mock, text + i, COUNT(text) - i);
+    assert(scan(&state, &mock.lexer, recovery));
+    assert(
+      mock.lexer.result_symbol == DIVIDE && mock.offset == 1 && mock.mark == 1
+    );
+  }
+  assert(serialize(&state, buffer) == 0);
+}
+
 static void test_regexp_set_characters_stop_at_raw_line_terminators(void) {
   const int32_t terminators[] = {'\n', '\r', 0x2028, 0x2029};
   ScannerState state = {.regexp = {.mode = REGEXP_V}};
@@ -163,9 +198,13 @@ static void test_rejected_tokens_preserve_the_previous_line_break(void) {
   char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
   void *state = scanner_create();
   assert(state);
-  assert(
-    !scan_one(state, &mock, broken_comment, COUNT(broken_comment), COMMENT)
-  );
+  assert(!scan_one(
+    state,
+    &mock,
+    broken_comment,
+    COUNT(broken_comment),
+    BLOCK_COMMENT_START
+  ));
   assert(serialize(state, buffer) == 0);
   assert(scan_one(state, &mock, whitespace, COUNT(whitespace), WHITESPACE));
   unsigned length = serialize(state, buffer);
@@ -200,7 +239,7 @@ static void test_layout_before_new_target_reads_only_the_next_character(void) {
   const int32_t sign[] = {'/', '*', '*', '/', '+', '5'};
   const bool valid[TOKEN_COUNT] = {
     [WHITESPACE] = true,
-    [COMMENT] = true,
+    [BLOCK_COMMENT_START] = true,
     [DECIMAL_RUN] = true,
   };
   ScannerState state = {0};
@@ -213,7 +252,9 @@ static void test_layout_before_new_target_reads_only_the_next_character(void) {
   init_mock_lexer(&mock, comment, COUNT(comment));
   assert(scan(&state, &mock.lexer, valid));
   assert(
-    mock.lexer.result_symbol == COMMENT && mock.mark == 4 && mock.offset == 4
+    mock.lexer.result_symbol == BLOCK_COMMENT_START &&
+    mock.mark == 2 &&
+    mock.offset == 4
   );
   init_mock_lexer(&mock, fraction, COUNT(fraction));
   assert(!scan(&state, &mock.lexer, valid));
@@ -229,34 +270,84 @@ static void test_fixed_unicode_digits_stop_before_the_next_escape(void) {
   assert(mock.lexer.result_symbol == HEX4_DIGITS && mock.offset == 4);
 }
 
-#ifdef TEST_SCRIPT
-static void test_function_directive_scope_survives_serialization(void) {
+static void test_function_scope_checks_string_continuation(void) {
   struct MockLexer mock;
-  const int32_t directive[] =
-    {'"', 'u', 's', 'e', ' ', 's', 't', 'r', 'i', 'c', 't', '"', ';'};
-  const int32_t close[] = {'}'};
+  const int32_t text[] =
+    {'"', 'u', 's', 'e', ' ', 's', 't', 'r', 'i', 'c', 't', '"', '\n', '+'};
   ScannerState state = {0};
+  assert(scan_one(&state, &mock, text, COUNT(text), FUNCTION_SCOPE));
+  assert(mock.lexer.result_symbol == FUNCTION_SCOPE && mock.mark == 0);
+  assert(scan_one(&state, &mock, text, COUNT(text) - 1, DIRECTIVE_SCOPE));
+  assert(mock.lexer.result_symbol == DIRECTIVE_SCOPE && mock.mark == 0);
+#ifdef TEST_SCRIPT
+  const int32_t close[] = {'}'};
   char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
-  assert(scan_one(&state, &mock, directive, COUNT(directive), DIRECTIVE_SCOPE));
-  assert(state.strict_depth == 1 && mock.mark == 0);
+  assert(state.strict_depth == 1);
   unsigned length = serialize(&state, buffer);
   state = (ScannerState){0};
   deserialize(&state, buffer, length);
   assert(state.strict_depth == 1);
   assert(scan_one(&state, &mock, close, COUNT(close), SCOPE_END));
   assert(state.strict_depth == 0);
-}
 #endif
+}
+
+static void test_hex_lookahead_marks_only_the_prefix(void) {
+  const bool valid[TOKEN_COUNT] = {
+    [SIMPLE_ESCAPE] = true,
+    [STRING_HEX_START] = true
+  };
+  ScannerState state = {0};
+  const int32_t text[] = {'\\', 'x', '4', '1'};
+  struct MockLexer mock;
+  init_mock_lexer(&mock, text, COUNT(text));
+  assert(scan(&state, &mock.lexer, valid));
+  assert(
+    mock.lexer.result_symbol == STRING_HEX_START &&
+    mock.mark == 2 &&
+    mock.offset == 4
+  );
+}
+
+static void test_recovery_keeps_private_names_intact(void) {
+  const int32_t text[] = {'#', 'p', ' '};
+  const bool valid[TOKEN_COUNT] = {
+    [ERROR_SENTINEL] = true,
+    [PRIVATE_IDENTIFIER] = true
+  };
+  struct MockLexer mock;
+  ScannerState state = {0};
+  init_mock_lexer(&mock, text, COUNT(text));
+  assert(scan(&state, &mock.lexer, valid));
+  assert(mock.lexer.result_symbol == PRIVATE_IDENTIFIER && mock.mark == 2);
+}
+
+static void block_comment_lookahead_preserves_the_line_break(void) {
+  ScannerState state = {0}, restored = {0};
+  char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  const bool valid[TOKEN_COUNT] = {[BLOCK_COMMENT_START] = true};
+  const int32_t text[] = {'/', '*', '\n', '*', '/', 'x'};
+  struct MockLexer mock;
+  init_mock_lexer(&mock, text, COUNT(text));
+  assert(scan(&state, &mock.lexer, valid));
+  assert(mock.mark == 2 && mock.offset == 5);
+  unsigned length = serialize(&state, buffer);
+  deserialize(&restored, buffer, length);
+  assert(restored.after_line_break);
+}
 
 int main(void) {
+  block_comment_lookahead_preserves_the_line_break();
+  test_recovery_keeps_private_names_intact();
+  test_hex_lookahead_marks_only_the_prefix();
   test_a_template_escape_needs_a_character_after_the_backslash();
   test_fixed_unicode_digits_stop_before_the_next_escape();
-#ifdef TEST_SCRIPT
-  test_function_directive_scope_survives_serialization();
-#endif
+  test_function_scope_checks_string_continuation();
   test_layout_before_new_target_reads_only_the_next_character();
   test_restoring_regexp_mode_preserves_lookahead_and_raw_nul();
   test_recovery_only_supplies_an_unambiguous_regexp_delimiter();
+  test_overlapping_regexp_classes_mark_only_the_opening_slash();
+  test_recovery_reuses_the_unterminated_class_lookahead();
   test_regexp_set_characters_stop_at_raw_line_terminators();
   test_rejected_tokens_preserve_the_previous_line_break();
   return 0;

@@ -44,8 +44,7 @@ An Annex B identity escape belongs to an ordinary pattern
                 (regex_atom_escape
                   (regex_character_escape
                     (regex_identity_escape
-                      (regex_source_character_identity_escape
-                        (regex_source_character)))))))))))))
+                      (regex_source_character_identity_escape))))))))))))
 
 ==================
 Unicode mode disallows an identity escape of q
@@ -55,6 +54,8 @@ Unicode mode disallows an identity escape of q
 /\q/u;
 
 ---
+
+
 
 ==================
 The v flag selects intersection between set operands
@@ -112,6 +113,8 @@ Unicode and Unicode Sets flags exclude each other
 
 ---
 
+
+
 ==================
 Flags cannot repeat
 :language(js_module)
@@ -120,6 +123,20 @@ Flags cannot repeat
 /x/gg;
 
 ---
+
+
+
+==================
+Unknown flags make the literal invalid
+:language(js_module)
+:language(js_script)
+:error
+==================
+/x/z;
+
+---
+
+
 
 ==================
 A raw line terminator ends the lexical goal
@@ -130,6 +147,8 @@ A raw line terminator ends the lexical goal
 /;
 
 ---
+
+
 
 ==================
 Annex B retains a braced quantifier without an operand
@@ -148,8 +167,7 @@ Annex B retains a braced quantifier without an operand
             (regex_term
               operand: (regex_extended_atom
                 (regex_invalid_braced_quantifier
-                  count: (regex_decimal_digits
-                    (regex_decimal_digit)))))))))))
+                  count: (regex_decimal_digits))))))))))
 
 ==================
 A modifier group preserves its body when both modifier lists are empty

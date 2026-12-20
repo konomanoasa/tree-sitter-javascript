@@ -10,7 +10,7 @@ export function createParser(language = js_module) {
 
 function point(source, index) {
   const lines = source.slice(0, index).split("\n");
-  return { row: lines.length - 1, column: lines.at(-1)?.length ?? 0 };
+  return { row: lines.length - 1, column: lines.at(-1).length };
 }
 
 export function replace(tree, source, before, after) {

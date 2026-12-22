@@ -24,6 +24,10 @@ static inline bool take(TSLexer *lexer, int32_t c) {
   return true;
 }
 
+static inline bool source_character(TSLexer *lexer) {
+  return lexer->lookahead >= 0 && !lexer->eof(lexer);
+}
+
 static inline bool line_end(int32_t c) {
   return c == '\r' || c == '\n' || c == 0x2028 || c == 0x2029;
 }
@@ -243,7 +247,7 @@ static inline bool emit(TSLexer *lexer, const bool *valid, enum Token token) {
 static inline bool
 scan_escape(TSLexer *lexer, const bool *valid, bool sloppy_string) {
   advance(lexer);
-  if (lexer->eof(lexer)) return false;
+  if (!source_character(lexer)) return false;
   if (sloppy_string && is_ascii_digit(lexer->lookahead)) {
     int32_t first = lexer->lookahead;
     lexer->mark_end(lexer);
@@ -411,7 +415,7 @@ static inline bool scan_regexp_escape(
 ) {
   advance(lexer);
   const int32_t c = lexer->lookahead;
-  if (lexer->eof(lexer) || line_end(c)) return false;
+  if (!source_character(lexer) || line_end(c)) return false;
   if (c == 'u') return scan_unicode_escape(lexer, valid);
   if (is_ascii_digit(c)) return scan_digit_escape(regexp, lexer, valid);
   if (c == 'c') {
@@ -489,7 +493,7 @@ close_regexp(RegexpState *regexp, TSLexer *lexer, const bool *valid) {
 static inline bool
 scan_regexp(RegexpState *regexp, TSLexer *lexer, const bool *valid) {
   const int32_t c = lexer->lookahead;
-  if (lexer->eof(lexer) || line_end(c)) return false;
+  if (!source_character(lexer) || line_end(c)) return false;
   if (valid[RX_SUPPLEMENTARY] && starts_supplementary(c))
     return scan_supplementary(lexer, valid);
   if (c == 0 && valid[RX_NUL]) {
@@ -621,7 +625,7 @@ static inline bool string_token(TSLexer *lexer, const bool *valid) {
   int32_t quote = token == SINGLE_STRING ? '\'' : '"';
   bool content = false;
   while (
-    !lexer->eof(lexer) &&
+    source_character(lexer) &&
     lexer->lookahead != quote &&
     lexer->lookahead != '\\' &&
     lexer->lookahead != '\n' &&
@@ -637,7 +641,9 @@ static inline bool string_token(TSLexer *lexer, const bool *valid) {
 static inline bool template_token(TSLexer *lexer) {
   bool content = false;
   while (
-    !lexer->eof(lexer) && lexer->lookahead != '`' && lexer->lookahead != '\\'
+    source_character(lexer) &&
+    lexer->lookahead != '`' &&
+    lexer->lookahead != '\\'
   ) {
     if (lexer->lookahead == '$') {
       advance(lexer);
@@ -723,7 +729,7 @@ deserialize(void *payload, const char *buffer, unsigned length) {
 }
 
 static inline void skip_to_line_end(TSLexer *lexer) {
-  while (!lexer->eof(lexer) && !line_end(lexer->lookahead)) advance(lexer);
+  while (source_character(lexer) && !line_end(lexer->lookahead)) advance(lexer);
 }
 
 static inline bool
@@ -1309,6 +1315,7 @@ scan_boundary(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
 
 static inline bool comment_piece(TSLexer *lexer, const bool *valid) {
   if (valid[LINE_COMMENT_END]) {
+    if (lexer->lookahead < 0) return false;
     bool empty = lexer->eof(lexer) || line_end(lexer->lookahead);
     skip_to_line_end(lexer);
     lexer->mark_end(lexer);
@@ -1316,7 +1323,7 @@ static inline bool comment_piece(TSLexer *lexer, const bool *valid) {
     return emit(lexer, valid, empty ? LINE_COMMENT_END : COMMENT_TEXT);
   }
   bool text = false;
-  while (!lexer->eof(lexer)) {
+  while (source_character(lexer)) {
     if (lexer->lookahead == '*') {
       lexer->mark_end(lexer);
       advance(lexer);

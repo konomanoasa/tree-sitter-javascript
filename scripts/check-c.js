@@ -16,7 +16,19 @@ import { grammars, root, tokenName } from "./tree-sitter.js";
 const warnings = ["-Wall", "-Wextra", "-Werror", "-pedantic"];
 const scanners = grammars.map(({ path }) => join(path, "src", "scanner.c"));
 const contract = "test/scanner.test.c";
-const sources = [...scanners, "common/scanner.h", contract];
+const binding = "test/c/bindings.test.c";
+const sources = [
+  "bindings/c/tree_sitter/tree-sitter-javascript.h",
+  "bindings/go/js_module_parser.c",
+  "bindings/go/js_module_scanner.c",
+  "bindings/go/js_script_parser.c",
+  "bindings/go/js_script_scanner.c",
+  "bindings/swift/javascript.h",
+  ...scanners,
+  "common/scanner.h",
+  binding,
+  contract,
+];
 const commandTimeoutMs = 60_000;
 const diagnosticTimeoutMs = 180_000;
 const commandOutputLimitBytes = 64 * 1024 * 1024;
@@ -205,10 +217,25 @@ function main(args) {
   const directory = mkdtempSync(join(tmpdir(), "javascript-scanner-"));
   try {
     if (!mode) {
-      for (const source of sources)
+      for (const source of sources) {
+        const env = { ...process.env };
+        if (source === binding) {
+          const include = run(
+            "pkg-config",
+            ["--variable=includedir", "tree-sitter"],
+            {
+              stdio: "pipe",
+            },
+          ).stdout.trim();
+          env.CPATH = [join(root, "bindings/c"), include, env.CPATH]
+            .filter(Boolean)
+            .join(delimiter);
+        }
         run(clangd, ["--log=error", "--tweaks=", `--check=${source}`], {
+          env,
           timeout: diagnosticTimeoutMs,
         });
+      }
       for (const scanner of scanners)
         checkAllocatorSymbols(clang, directory, scanner);
       run(clangFormat, ["--dry-run", "--Werror", ...sources]);

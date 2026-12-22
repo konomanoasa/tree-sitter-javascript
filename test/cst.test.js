@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { js_module, js_script } from "../bindings/node/index.js";
 import scriptTypes from "../js_script/src/node-types.json" with {
   type: "json",
 };
+import { createTreeSitter } from "../scripts/tree-sitter.js";
 import moduleTypes from "../src/node-types.json" with { type: "json" };
 import { snapshot } from "./support/cst.js";
 import { createParser } from "./support/parser.js";
@@ -148,6 +151,65 @@ test("only Script accepts the HTML line markers", () => {
       ["-->", " y"],
     ],
   );
+});
+
+test("invalid UTF-8 triggers recovery where U+FFFD, NUL and isolated surrogates are source characters", () => {
+  using runner = createTreeSitter();
+  const input = join(runner.directory, "source.js");
+  for (const { scope, language } of [
+    { scope: "source.js", language: js_module },
+    { scope: "source.js.script", language: js_script },
+  ]) {
+    const parser = createParser(language);
+    for (const [before, after] of [
+      ["#!a", "b\nx;"],
+      ["//", ""],
+      ["/*a", "b*/"],
+      ["'a", "b';"],
+      ['"\\', '";'],
+      ["`a", "b`;"],
+      ["tag`\\", "`;"],
+      ["/a", "b/;"],
+      ["/[", "]/u;"],
+      ["/[", "]/v;"],
+      ["/\\", "/;"],
+    ]) {
+      writeFileSync(
+        input,
+        Buffer.concat([
+          Buffer.from(before),
+          Buffer.from([0xff]),
+          Buffer.from(after),
+        ]),
+      );
+      const result = runner.run([
+        "parse",
+        "--scope",
+        scope,
+        "--encoding",
+        "utf8",
+        input,
+      ]);
+      assert.ifError(result.error);
+      assert.equal(
+        result.status,
+        1,
+        `${scope} ${before}<ff>${after}\n${result.stdout}${result.stderr}`,
+      );
+      assert.match(result.stdout, /\b(?:ERROR|MISSING)\b/);
+      for (const c of ["\ufffd", "\0", "\ud800", "\udfff"]) {
+        const source = before + c + after;
+        const root = parser.parse(source).rootNode;
+        assert.equal(root.hasError, false, source);
+        assert.ok(
+          root.descendantForIndex(before.length).text.includes(c),
+          source,
+        );
+      }
+    }
+    for (const source of ["a\ud800b;", "a\udfffb;"])
+      assert.equal(parser.parse(source).rootNode.hasError, true, source);
+  }
 });
 
 test("UTF-16 buffer boundaries preserve the source text of each leaf", () => {

@@ -1714,7 +1714,7 @@ function classRangesRules(unicode) {
     class_atom_no_dash: ($) =>
       choice(
         alias(
-          new RustRegex(String.raw`[^\r\n\u2028\u2029\\\]-]`),
+          new RustRegex(String.raw`[\x01-\u{ffff}&&[^\r\n\u2028\u2029\\\]-]]`),
           $.public_source_character,
         ),
         alias($._rx_nul, $.public_source_character),
@@ -1937,8 +1937,8 @@ function definitions(mode) {
         alias(
           new RustRegex(
             unicode
-              ? String.raw`[^/\r\n\u2028\u2029$()*+.?\[\]^{|}\\]`
-              : String.raw`[^/\r\n\u2028\u2029$()*+.?\[^{|\\]`,
+              ? String.raw`[\x01-\u{ffff}&&[^/\r\n\u2028\u2029$()*+.?\[\]^{|}\\]]`
+              : String.raw`[\x01-\u{ffff}&&[^/\r\n\u2028\u2029$()*+.?\[^{|\\]]`,
           ),
           $.public_source_character,
         ),

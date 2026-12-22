@@ -46581,6 +46581,11 @@ static const TSCharacterRange sym_identifier_character_set_2[] = {
   {0xff65, 0xffbe}, {0xffc2, 0xffc7}, {0xffca, 0xffcf}, {0xffd2, 0xffd7}, {0xffda, 0xffdc},
 };
 
+static const TSCharacterRange aux_sym__rx_u_pattern_character_token1_character_set_1[] = {
+  {0x01, '\t'}, {0x0b, '\f'}, {0x0e, '#'}, {'%', '\''}, {',', '-'}, {'0', '>'}, {'@', 'Z'}, {'_', 'z'},
+  {'~', 0x2027}, {0x202a, 0xffff},
+};
+
 static bool ts_lex(TSLexer *lexer, TSStateId state) {
   START_LEXER();
   eof = lexer->eof(lexer);
@@ -46625,12 +46630,424 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (('1' <= lookahead && lookahead <= '3')) ADVANCE(163);
       if (('4' <= lookahead && lookahead <= '7')) ADVANCE(162);
       if (('A' <= lookahead && lookahead <= 'z')) ADVANCE(147);
-      if (set_contains(sym_identifier_character_set_1, 380, lookahead)) ADVANCE(147);
-      if (lookahead != 0 &&
-          lookahead != '\n' &&
-          lookahead != '\r' &&
-          lookahead != 0x2028 &&
-          lookahead != 0x2029) ADVANCE(175);
+      if ((set_contains(aux_sym__rx_u_pattern_character_token1_character_set_1, 10, lookahead)) &&
+          lookahead != 0xaa &&
+          lookahead != 0xb5 &&
+          lookahead != 0xba &&
+          (lookahead < 0xc0 || 0xd6 < lookahead) &&
+          (lookahead < 0xd8 || 0xf6 < lookahead) &&
+          (lookahead < 0xf8 || 0x2c1 < lookahead) &&
+          (lookahead < 0x2c6 || 0x2d1 < lookahead) &&
+          (lookahead < 0x2e0 || 0x2e4 < lookahead) &&
+          lookahead != 0x2ec &&
+          lookahead != 0x2ee &&
+          (lookahead < 0x370 || 0x374 < lookahead) &&
+          lookahead != 0x376 &&
+          lookahead != 0x377 &&
+          (lookahead < 0x37a || 0x37d < lookahead) &&
+          lookahead != 0x37f &&
+          lookahead != 0x386 &&
+          (lookahead < 0x388 || 0x38a < lookahead) &&
+          lookahead != 0x38c &&
+          (lookahead < 0x38e || 0x3a1 < lookahead) &&
+          (lookahead < 0x3a3 || 0x3f5 < lookahead) &&
+          (lookahead < 0x3f7 || 0x481 < lookahead) &&
+          (lookahead < 0x48a || 0x52f < lookahead) &&
+          (lookahead < 0x531 || 0x556 < lookahead) &&
+          lookahead != 0x558 &&
+          lookahead != 0x559 &&
+          (lookahead < 0x560 || 0x588 < lookahead) &&
+          lookahead != 0x58b &&
+          lookahead != 0x58c &&
+          (lookahead < 0x5d0 || 0x5ea < lookahead) &&
+          (lookahead < 0x5ef || 0x5f2 < lookahead) &&
+          (lookahead < 0x620 || 0x64a < lookahead) &&
+          lookahead != 0x66e &&
+          lookahead != 0x66f &&
+          (lookahead < 0x671 || 0x6d3 < lookahead) &&
+          lookahead != 0x6d5 &&
+          lookahead != 0x6e5 &&
+          lookahead != 0x6e6 &&
+          lookahead != 0x6ee &&
+          lookahead != 0x6ef &&
+          (lookahead < 0x6fa || 0x6fc < lookahead) &&
+          lookahead != 0x6ff &&
+          lookahead != 0x710 &&
+          (lookahead < 0x712 || 0x72f < lookahead) &&
+          (lookahead < 0x74d || 0x7a5 < lookahead) &&
+          lookahead != 0x7b1 &&
+          (lookahead < 0x7ca || 0x7ea < lookahead) &&
+          lookahead != 0x7f4 &&
+          lookahead != 0x7f5 &&
+          lookahead != 0x7fa &&
+          (lookahead < 0x800 || 0x815 < lookahead) &&
+          lookahead != 0x81a &&
+          lookahead != 0x824 &&
+          lookahead != 0x828 &&
+          (lookahead < 0x840 || 0x858 < lookahead) &&
+          (lookahead < 0x860 || 0x86a < lookahead) &&
+          (lookahead < 0x870 || 0x887 < lookahead) &&
+          (lookahead < 0x889 || 0x88f < lookahead) &&
+          (lookahead < 0x8a0 || 0x8c9 < lookahead) &&
+          (lookahead < 0x904 || 0x939 < lookahead) &&
+          lookahead != 0x93d &&
+          lookahead != 0x950 &&
+          (lookahead < 0x958 || 0x961 < lookahead) &&
+          (lookahead < 0x971 || 0x980 < lookahead) &&
+          (lookahead < 0x985 || 0x98c < lookahead) &&
+          lookahead != 0x98f &&
+          lookahead != 0x990 &&
+          (lookahead < 0x993 || 0x9a8 < lookahead) &&
+          (lookahead < 0x9aa || 0x9b0 < lookahead) &&
+          lookahead != 0x9b2 &&
+          (lookahead < 0x9b6 || 0x9b9 < lookahead) &&
+          lookahead != 0x9bd &&
+          lookahead != 0x9ce &&
+          lookahead != 0x9dc &&
+          lookahead != 0x9dd &&
+          (lookahead < 0x9df || 0x9e1 < lookahead) &&
+          lookahead != 0x9f0 &&
+          lookahead != 0x9f1 &&
+          lookahead != 0x9fc &&
+          (lookahead < 0xa05 || 0xa0a < lookahead) &&
+          lookahead != 0xa0f &&
+          lookahead != 0xa10 &&
+          (lookahead < 0xa13 || 0xa28 < lookahead) &&
+          (lookahead < 0xa2a || 0xa30 < lookahead) &&
+          lookahead != 0xa32 &&
+          lookahead != 0xa33 &&
+          lookahead != 0xa35 &&
+          lookahead != 0xa36 &&
+          lookahead != 0xa38 &&
+          lookahead != 0xa39 &&
+          (lookahead < 0xa59 || 0xa5c < lookahead) &&
+          lookahead != 0xa5e &&
+          (lookahead < 0xa72 || 0xa74 < lookahead) &&
+          (lookahead < 0xa85 || 0xa8d < lookahead) &&
+          (lookahead < 0xa8f || 0xa91 < lookahead) &&
+          (lookahead < 0xa93 || 0xaa8 < lookahead) &&
+          (lookahead < 0xaaa || 0xab0 < lookahead) &&
+          lookahead != 0xab2 &&
+          lookahead != 0xab3 &&
+          (lookahead < 0xab5 || 0xab9 < lookahead) &&
+          lookahead != 0xabd &&
+          lookahead != 0xad0 &&
+          lookahead != 0xae0 &&
+          lookahead != 0xae1 &&
+          lookahead != 0xaf9 &&
+          (lookahead < 0xb05 || 0xb0c < lookahead) &&
+          lookahead != 0xb0f &&
+          lookahead != 0xb10 &&
+          (lookahead < 0xb13 || 0xb28 < lookahead) &&
+          (lookahead < 0xb2a || 0xb30 < lookahead) &&
+          lookahead != 0xb32 &&
+          lookahead != 0xb33 &&
+          (lookahead < 0xb35 || 0xb39 < lookahead) &&
+          lookahead != 0xb3d &&
+          lookahead != 0xb5c &&
+          lookahead != 0xb5d &&
+          (lookahead < 0xb5f || 0xb61 < lookahead) &&
+          lookahead != 0xb71 &&
+          lookahead != 0xb83 &&
+          (lookahead < 0xb85 || 0xb8a < lookahead) &&
+          (lookahead < 0xb8e || 0xb90 < lookahead) &&
+          (lookahead < 0xb92 || 0xb95 < lookahead) &&
+          lookahead != 0xb99 &&
+          lookahead != 0xb9a &&
+          lookahead != 0xb9c &&
+          lookahead != 0xb9e &&
+          lookahead != 0xb9f &&
+          lookahead != 0xba3 &&
+          lookahead != 0xba4 &&
+          (lookahead < 0xba8 || 0xbaa < lookahead) &&
+          (lookahead < 0xbae || 0xbb9 < lookahead) &&
+          lookahead != 0xbd0 &&
+          (lookahead < 0xc05 || 0xc0c < lookahead) &&
+          (lookahead < 0xc0e || 0xc10 < lookahead) &&
+          (lookahead < 0xc12 || 0xc28 < lookahead) &&
+          (lookahead < 0xc2a || 0xc39 < lookahead) &&
+          lookahead != 0xc3d &&
+          (lookahead < 0xc58 || 0xc5a < lookahead) &&
+          lookahead != 0xc5c &&
+          lookahead != 0xc5d &&
+          lookahead != 0xc60 &&
+          lookahead != 0xc61 &&
+          lookahead != 0xc80 &&
+          (lookahead < 0xc85 || 0xc8c < lookahead) &&
+          (lookahead < 0xc8e || 0xc90 < lookahead) &&
+          (lookahead < 0xc92 || 0xca8 < lookahead) &&
+          (lookahead < 0xcaa || 0xcb3 < lookahead) &&
+          (lookahead < 0xcb5 || 0xcb9 < lookahead) &&
+          lookahead != 0xcbd &&
+          (lookahead < 0xcdc || 0xcde < lookahead) &&
+          lookahead != 0xce0 &&
+          lookahead != 0xce1 &&
+          lookahead != 0xcf1 &&
+          lookahead != 0xcf2 &&
+          (lookahead < 0xd04 || 0xd0c < lookahead) &&
+          (lookahead < 0xd0e || 0xd10 < lookahead) &&
+          (lookahead < 0xd12 || 0xd3a < lookahead) &&
+          lookahead != 0xd3d &&
+          lookahead != 0xd4e &&
+          (lookahead < 0xd54 || 0xd56 < lookahead) &&
+          (lookahead < 0xd5f || 0xd61 < lookahead) &&
+          (lookahead < 0xd7a || 0xd7f < lookahead) &&
+          (lookahead < 0xd85 || 0xd96 < lookahead) &&
+          (lookahead < 0xd9a || 0xdb1 < lookahead) &&
+          (lookahead < 0xdb3 || 0xdbb < lookahead) &&
+          lookahead != 0xdbd &&
+          (lookahead < 0xdc0 || 0xdc6 < lookahead) &&
+          (lookahead < 0xe01 || 0xe30 < lookahead) &&
+          lookahead != 0xe32 &&
+          lookahead != 0xe33 &&
+          (lookahead < 0xe40 || 0xe46 < lookahead) &&
+          lookahead != 0xe81 &&
+          lookahead != 0xe82 &&
+          lookahead != 0xe84 &&
+          (lookahead < 0xe86 || 0xe8a < lookahead) &&
+          (lookahead < 0xe8c || 0xea3 < lookahead) &&
+          lookahead != 0xea5 &&
+          (lookahead < 0xea7 || 0xeb0 < lookahead) &&
+          lookahead != 0xeb2 &&
+          lookahead != 0xeb3 &&
+          lookahead != 0xebd &&
+          (lookahead < 0xec0 || 0xec4 < lookahead) &&
+          lookahead != 0xec6 &&
+          (lookahead < 0xedc || 0xedf < lookahead) &&
+          lookahead != 0xf00 &&
+          (lookahead < 0xf40 || 0xf47 < lookahead) &&
+          (lookahead < 0xf49 || 0xf6c < lookahead) &&
+          (lookahead < 0xf88 || 0xf8c < lookahead) &&
+          (lookahead < 0x1000 || 0x102a < lookahead) &&
+          lookahead != 0x103f &&
+          (lookahead < 0x1050 || 0x1055 < lookahead) &&
+          (lookahead < 0x105a || 0x105d < lookahead) &&
+          lookahead != 0x1061 &&
+          lookahead != 0x1065 &&
+          lookahead != 0x1066 &&
+          (lookahead < 0x106e || 0x1070 < lookahead) &&
+          (lookahead < 0x1075 || 0x1081 < lookahead) &&
+          lookahead != 0x108e &&
+          (lookahead < 0x10a0 || 0x10c5 < lookahead) &&
+          lookahead != 0x10c7 &&
+          lookahead != 0x10cd &&
+          (lookahead < 0x10d0 || 0x10fa < lookahead) &&
+          (lookahead < 0x10fc || 0x1248 < lookahead) &&
+          (lookahead < 0x124a || 0x124d < lookahead) &&
+          (lookahead < 0x1250 || 0x1256 < lookahead) &&
+          lookahead != 0x1258 &&
+          (lookahead < 0x125a || 0x125d < lookahead) &&
+          (lookahead < 0x1260 || 0x1288 < lookahead) &&
+          (lookahead < 0x128a || 0x128d < lookahead) &&
+          (lookahead < 0x1290 || 0x12b0 < lookahead) &&
+          (lookahead < 0x12b2 || 0x12b5 < lookahead) &&
+          (lookahead < 0x12b8 || 0x12be < lookahead) &&
+          lookahead != 0x12c0 &&
+          (lookahead < 0x12c2 || 0x12c5 < lookahead) &&
+          (lookahead < 0x12c8 || 0x12d6 < lookahead) &&
+          (lookahead < 0x12d8 || 0x1310 < lookahead) &&
+          (lookahead < 0x1312 || 0x1315 < lookahead) &&
+          (lookahead < 0x1318 || 0x135a < lookahead) &&
+          (lookahead < 0x1380 || 0x138f < lookahead) &&
+          (lookahead < 0x13a0 || 0x13f5 < lookahead) &&
+          (lookahead < 0x13f8 || 0x13fd < lookahead) &&
+          (lookahead < 0x1401 || 0x166c < lookahead) &&
+          (lookahead < 0x166f || 0x167f < lookahead) &&
+          (lookahead < 0x1681 || 0x169a < lookahead) &&
+          (lookahead < 0x16a0 || 0x16ea < lookahead) &&
+          (lookahead < 0x16ee || 0x16f8 < lookahead) &&
+          (lookahead < 0x1700 || 0x1711 < lookahead) &&
+          (lookahead < 0x171f || 0x1731 < lookahead) &&
+          (lookahead < 0x1740 || 0x1751 < lookahead) &&
+          (lookahead < 0x1760 || 0x176c < lookahead) &&
+          (lookahead < 0x176e || 0x1770 < lookahead) &&
+          (lookahead < 0x1780 || 0x17b3 < lookahead) &&
+          lookahead != 0x17d7 &&
+          lookahead != 0x17dc &&
+          (lookahead < 0x1820 || 0x1878 < lookahead) &&
+          (lookahead < 0x1880 || 0x18a8 < lookahead) &&
+          lookahead != 0x18aa &&
+          (lookahead < 0x18b0 || 0x18f5 < lookahead) &&
+          (lookahead < 0x1900 || 0x191e < lookahead) &&
+          (lookahead < 0x1950 || 0x196d < lookahead) &&
+          (lookahead < 0x1970 || 0x1974 < lookahead) &&
+          (lookahead < 0x1980 || 0x19ab < lookahead) &&
+          (lookahead < 0x19b0 || 0x19c9 < lookahead) &&
+          (lookahead < 0x1a00 || 0x1a16 < lookahead) &&
+          (lookahead < 0x1a20 || 0x1a54 < lookahead) &&
+          lookahead != 0x1aa7 &&
+          (lookahead < 0x1b05 || 0x1b33 < lookahead) &&
+          (lookahead < 0x1b45 || 0x1b4c < lookahead) &&
+          (lookahead < 0x1b83 || 0x1ba0 < lookahead) &&
+          lookahead != 0x1bae &&
+          lookahead != 0x1baf &&
+          (lookahead < 0x1bba || 0x1be5 < lookahead) &&
+          (lookahead < 0x1c00 || 0x1c23 < lookahead) &&
+          (lookahead < 0x1c4d || 0x1c4f < lookahead) &&
+          (lookahead < 0x1c5a || 0x1c7d < lookahead) &&
+          (lookahead < 0x1c80 || 0x1c8a < lookahead) &&
+          (lookahead < 0x1c90 || 0x1cba < lookahead) &&
+          (lookahead < 0x1cbd || 0x1cbf < lookahead) &&
+          (lookahead < 0x1ce9 || 0x1cec < lookahead) &&
+          (lookahead < 0x1cee || 0x1cf3 < lookahead) &&
+          lookahead != 0x1cf5 &&
+          lookahead != 0x1cf6 &&
+          lookahead != 0x1cfa &&
+          (lookahead < 0x1d00 || 0x1dbf < lookahead) &&
+          (lookahead < 0x1e00 || 0x1f15 < lookahead) &&
+          (lookahead < 0x1f18 || 0x1f1d < lookahead) &&
+          (lookahead < 0x1f20 || 0x1f45 < lookahead) &&
+          (lookahead < 0x1f48 || 0x1f4d < lookahead) &&
+          (lookahead < 0x1f50 || 0x1f57 < lookahead) &&
+          lookahead != 0x1f59 &&
+          lookahead != 0x1f5b &&
+          lookahead != 0x1f5d &&
+          (lookahead < 0x1f5f || 0x1f7d < lookahead) &&
+          (lookahead < 0x1f80 || 0x1fb4 < lookahead) &&
+          (lookahead < 0x1fb6 || 0x1fbc < lookahead) &&
+          lookahead != 0x1fbe &&
+          (lookahead < 0x1fc2 || 0x1fc4 < lookahead) &&
+          (lookahead < 0x1fc6 || 0x1fcc < lookahead) &&
+          (lookahead < 0x1fd0 || 0x1fd3 < lookahead) &&
+          (lookahead < 0x1fd6 || 0x1fdb < lookahead) &&
+          (lookahead < 0x1fe0 || 0x1fec < lookahead) &&
+          (lookahead < 0x1ff2 || 0x1ff4 < lookahead) &&
+          (lookahead < 0x1ff6 || 0x1ffc < lookahead) &&
+          lookahead != 0x2071 &&
+          lookahead != 0x207f &&
+          (lookahead < 0x208f || 0x209f < lookahead) &&
+          lookahead != 0x2102 &&
+          lookahead != 0x2107 &&
+          (lookahead < 0x210a || 0x2113 < lookahead) &&
+          lookahead != 0x2115 &&
+          (lookahead < 0x2118 || 0x211d < lookahead) &&
+          lookahead != 0x2124 &&
+          lookahead != 0x2126 &&
+          lookahead != 0x2128 &&
+          (lookahead < 0x212a || 0x2139 < lookahead) &&
+          (lookahead < 0x213c || 0x213f < lookahead) &&
+          (lookahead < 0x2145 || 0x2149 < lookahead) &&
+          lookahead != 0x214e &&
+          (lookahead < 0x2160 || 0x2188 < lookahead) &&
+          (lookahead < 0x2c00 || 0x2ce4 < lookahead) &&
+          (lookahead < 0x2ceb || 0x2cee < lookahead) &&
+          lookahead != 0x2cf2 &&
+          lookahead != 0x2cf3 &&
+          (lookahead < 0x2d00 || 0x2d25 < lookahead) &&
+          lookahead != 0x2d27 &&
+          lookahead != 0x2d2d &&
+          (lookahead < 0x2d30 || 0x2d67 < lookahead) &&
+          lookahead != 0x2d6f &&
+          (lookahead < 0x2d80 || 0x2d96 < lookahead) &&
+          (lookahead < 0x2da0 || 0x2da6 < lookahead) &&
+          (lookahead < 0x2da8 || 0x2dae < lookahead) &&
+          (lookahead < 0x2db0 || 0x2db6 < lookahead) &&
+          (lookahead < 0x2db8 || 0x2dbe < lookahead) &&
+          (lookahead < 0x2dc0 || 0x2dc6 < lookahead) &&
+          (lookahead < 0x2dc8 || 0x2dce < lookahead) &&
+          (lookahead < 0x2dd0 || 0x2dd6 < lookahead) &&
+          (lookahead < 0x2dd8 || 0x2dde < lookahead) &&
+          (lookahead < 0x3005 || 0x3007 < lookahead) &&
+          (lookahead < 0x3021 || 0x3029 < lookahead) &&
+          (lookahead < 0x3031 || 0x3035 < lookahead) &&
+          (lookahead < 0x3038 || 0x303c < lookahead) &&
+          (lookahead < 0x3041 || 0x3096 < lookahead) &&
+          (lookahead < 0x309b || 0x309f < lookahead) &&
+          (lookahead < 0x30a1 || 0x30fa < lookahead) &&
+          (lookahead < 0x30fc || 0x30ff < lookahead) &&
+          (lookahead < 0x3105 || 0x312f < lookahead) &&
+          (lookahead < 0x3131 || 0x318e < lookahead) &&
+          (lookahead < 0x31a0 || 0x31bf < lookahead) &&
+          (lookahead < 0x31f0 || 0x31ff < lookahead) &&
+          (lookahead < 0x3400 || 0x4dbf < lookahead) &&
+          (lookahead < 0x4e00 || 0xa48c < lookahead) &&
+          (lookahead < 0xa4d0 || 0xa4fd < lookahead) &&
+          (lookahead < 0xa500 || 0xa60c < lookahead) &&
+          (lookahead < 0xa610 || 0xa61f < lookahead) &&
+          lookahead != 0xa62a &&
+          lookahead != 0xa62b &&
+          (lookahead < 0xa640 || 0xa66e < lookahead) &&
+          (lookahead < 0xa67f || 0xa69d < lookahead) &&
+          (lookahead < 0xa6a0 || 0xa6ef < lookahead) &&
+          (lookahead < 0xa717 || 0xa71f < lookahead) &&
+          (lookahead < 0xa722 || 0xa788 < lookahead) &&
+          (lookahead < 0xa78b || 0xa7dd < lookahead) &&
+          lookahead != 0xa7e2 &&
+          (lookahead < 0xa7f1 || 0xa801 < lookahead) &&
+          (lookahead < 0xa803 || 0xa805 < lookahead) &&
+          (lookahead < 0xa807 || 0xa80a < lookahead) &&
+          (lookahead < 0xa80c || 0xa822 < lookahead) &&
+          (lookahead < 0xa840 || 0xa873 < lookahead) &&
+          (lookahead < 0xa882 || 0xa8b3 < lookahead) &&
+          (lookahead < 0xa8f2 || 0xa8f7 < lookahead) &&
+          lookahead != 0xa8fb &&
+          lookahead != 0xa8fd &&
+          lookahead != 0xa8fe &&
+          (lookahead < 0xa90a || 0xa925 < lookahead) &&
+          (lookahead < 0xa930 || 0xa946 < lookahead) &&
+          (lookahead < 0xa960 || 0xa97c < lookahead) &&
+          (lookahead < 0xa984 || 0xa9b2 < lookahead) &&
+          lookahead != 0xa9cf &&
+          (lookahead < 0xa9e0 || 0xa9e4 < lookahead) &&
+          (lookahead < 0xa9e6 || 0xa9ef < lookahead) &&
+          (lookahead < 0xa9fa || 0xa9fe < lookahead) &&
+          (lookahead < 0xaa00 || 0xaa28 < lookahead) &&
+          (lookahead < 0xaa40 || 0xaa42 < lookahead) &&
+          (lookahead < 0xaa44 || 0xaa4b < lookahead) &&
+          (lookahead < 0xaa60 || 0xaa76 < lookahead) &&
+          lookahead != 0xaa7a &&
+          (lookahead < 0xaa7e || 0xaaaf < lookahead) &&
+          lookahead != 0xaab1 &&
+          lookahead != 0xaab5 &&
+          lookahead != 0xaab6 &&
+          (lookahead < 0xaab9 || 0xaabd < lookahead) &&
+          lookahead != 0xaac0 &&
+          lookahead != 0xaac2 &&
+          (lookahead < 0xaadb || 0xaadd < lookahead) &&
+          (lookahead < 0xaae0 || 0xaaea < lookahead) &&
+          (lookahead < 0xaaf2 || 0xaaf4 < lookahead) &&
+          (lookahead < 0xab01 || 0xab06 < lookahead) &&
+          (lookahead < 0xab09 || 0xab0e < lookahead) &&
+          (lookahead < 0xab11 || 0xab16 < lookahead) &&
+          (lookahead < 0xab20 || 0xab26 < lookahead) &&
+          (lookahead < 0xab28 || 0xab2e < lookahead) &&
+          (lookahead < 0xab30 || 0xab5a < lookahead) &&
+          (lookahead < 0xab5c || 0xab69 < lookahead) &&
+          lookahead != 0xab6c &&
+          lookahead != 0xab6d &&
+          (lookahead < 0xab70 || 0xabe2 < lookahead) &&
+          (lookahead < 0xac00 || 0xd7a3 < lookahead) &&
+          (lookahead < 0xd7b0 || 0xd7c6 < lookahead) &&
+          (lookahead < 0xd7cb || 0xd7fb < lookahead) &&
+          (lookahead < 0xf900 || 0xfa6d < lookahead) &&
+          (lookahead < 0xfa70 || 0xfad9 < lookahead) &&
+          (lookahead < 0xfb00 || 0xfb06 < lookahead) &&
+          (lookahead < 0xfb13 || 0xfb17 < lookahead) &&
+          lookahead != 0xfb1d &&
+          (lookahead < 0xfb1f || 0xfb28 < lookahead) &&
+          (lookahead < 0xfb2a || 0xfb36 < lookahead) &&
+          (lookahead < 0xfb38 || 0xfb3c < lookahead) &&
+          lookahead != 0xfb3e &&
+          lookahead != 0xfb40 &&
+          lookahead != 0xfb41 &&
+          lookahead != 0xfb43 &&
+          lookahead != 0xfb44 &&
+          (lookahead < 0xfb46 || 0xfbb1 < lookahead) &&
+          (lookahead < 0xfbd3 || 0xfd3d < lookahead) &&
+          (lookahead < 0xfd50 || 0xfd8f < lookahead) &&
+          (lookahead < 0xfd92 || 0xfdc7 < lookahead) &&
+          (lookahead < 0xfdf0 || 0xfdfb < lookahead) &&
+          (lookahead < 0xfe70 || 0xfe74 < lookahead) &&
+          (lookahead < 0xfe76 || 0xfefc < lookahead) &&
+          (lookahead < 0xff21 || 0xff3a < lookahead) &&
+          (lookahead < 0xff41 || 0xff5a < lookahead) &&
+          (lookahead < 0xff66 || 0xffbe < lookahead) &&
+          (lookahead < 0xffc2 || 0xffc7 < lookahead) &&
+          (lookahead < 0xffca || 0xffcf < lookahead) &&
+          (lookahead < 0xffd2 || 0xffd7 < lookahead) &&
+          (lookahead < 0xffda || 0xffdc < lookahead)) ADVANCE(175);
+      if ((0xaa <= lookahead && lookahead <= 0x1ffc) ||
+          (0x2071 <= lookahead && lookahead <= 0xffdc)) ADVANCE(147);
       END_STATE();
     case 1:
       ADVANCE_MAP(
@@ -46896,15 +47313,13 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
         '^', 102,
         '|', 98,
       );
-      if (lookahead != 0 &&
-          lookahead != '\n' &&
-          lookahead != '\r' &&
-          lookahead != '.' &&
-          lookahead != '/' &&
-          lookahead != '{' &&
-          lookahead != '|' &&
-          lookahead != 0x2028 &&
-          lookahead != 0x2029) ADVANCE(175);
+      if ((0x01 <= lookahead && lookahead <= '\t') ||
+          lookahead == 0x0b ||
+          lookahead == '\f' ||
+          (0x0e <= lookahead && lookahead <= '-') ||
+          ('0' <= lookahead && lookahead <= 'z') ||
+          ('}' <= lookahead && lookahead <= 0x2027) ||
+          (0x202a <= lookahead && lookahead <= 0xffff)) ADVANCE(175);
       END_STATE();
     case 12:
       ADVANCE_MAP(
@@ -46921,15 +47336,14 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
         '|', 98,
         '}', 146,
       );
-      if (lookahead != 0 &&
-          lookahead != '\n' &&
-          lookahead != '\r' &&
-          lookahead != '.' &&
-          lookahead != '/' &&
-          (lookahead < '[' || '^' < lookahead) &&
-          (lookahead < '{' || '}' < lookahead) &&
-          lookahead != 0x2028 &&
-          lookahead != 0x2029) ADVANCE(193);
+      if ((0x01 <= lookahead && lookahead <= '\t') ||
+          lookahead == 0x0b ||
+          lookahead == '\f' ||
+          (0x0e <= lookahead && lookahead <= '-') ||
+          ('0' <= lookahead && lookahead <= 'Z') ||
+          ('_' <= lookahead && lookahead <= 'z') ||
+          ('~' <= lookahead && lookahead <= 0x2027) ||
+          (0x202a <= lookahead && lookahead <= 0xffff)) ADVANCE(193);
       END_STATE();
     case 13:
       ADVANCE_MAP(
@@ -47040,21 +47454,21 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (lookahead == '\\') ADVANCE(19);
       if (lookahead == ']') ADVANCE(85);
       if (lookahead == '^') ADVANCE(102);
-      if (lookahead != 0 &&
-          lookahead != '\n' &&
-          lookahead != '\r' &&
-          lookahead != 0x2028 &&
-          lookahead != 0x2029) ADVANCE(191);
+      if ((0x01 <= lookahead && lookahead <= '\t') ||
+          lookahead == 0x0b ||
+          lookahead == '\f' ||
+          (0x0e <= lookahead && lookahead <= 0x2027) ||
+          (0x202a <= lookahead && lookahead <= 0xffff)) ADVANCE(191);
       END_STATE();
     case 22:
       if (lookahead == '-') ADVANCE(174);
       if (lookahead == '\\') ADVANCE(19);
       if (lookahead == ']') ADVANCE(85);
-      if (lookahead != 0 &&
-          lookahead != '\n' &&
-          lookahead != '\r' &&
-          lookahead != 0x2028 &&
-          lookahead != 0x2029) ADVANCE(191);
+      if ((0x01 <= lookahead && lookahead <= '\t') ||
+          lookahead == 0x0b ||
+          lookahead == '\f' ||
+          (0x0e <= lookahead && lookahead <= 0x2027) ||
+          (0x202a <= lookahead && lookahead <= 0xffff)) ADVANCE(191);
       END_STATE();
     case 23:
       if (lookahead == '.') ADVANCE(83);

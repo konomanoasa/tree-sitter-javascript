@@ -34484,7 +34484,7 @@
           "type": "ALIAS",
           "content": {
             "type": "PATTERN",
-            "value": "[^/\\r\\n\\u2028\\u2029$()*+.?\\[^{|\\\\]"
+            "value": "[\\x01-\\u{ffff}&&[^/\\r\\n\\u2028\\u2029$()*+.?\\[^{|\\\\]]"
           },
           "named": true,
           "value": "regex_source_character"
@@ -35647,7 +35647,7 @@
           "type": "ALIAS",
           "content": {
             "type": "PATTERN",
-            "value": "[^\\r\\n\\u2028\\u2029\\\\\\]-]"
+            "value": "[\\x01-\\u{ffff}&&[^\\r\\n\\u2028\\u2029\\\\\\]-]]"
           },
           "named": true,
           "value": "regex_source_character"
@@ -36265,7 +36265,7 @@
           "type": "ALIAS",
           "content": {
             "type": "PATTERN",
-            "value": "[^/\\r\\n\\u2028\\u2029$()*+.?\\[\\]^{|}\\\\]"
+            "value": "[\\x01-\\u{ffff}&&[^/\\r\\n\\u2028\\u2029$()*+.?\\[\\]^{|}\\\\]]"
           },
           "named": true,
           "value": "regex_source_character"
@@ -37351,7 +37351,7 @@
           "type": "ALIAS",
           "content": {
             "type": "PATTERN",
-            "value": "[^\\r\\n\\u2028\\u2029\\\\\\]-]"
+            "value": "[\\x01-\\u{ffff}&&[^\\r\\n\\u2028\\u2029\\\\\\]-]]"
           },
           "named": true,
           "value": "regex_source_character"
@@ -37937,7 +37937,7 @@
           "type": "ALIAS",
           "content": {
             "type": "PATTERN",
-            "value": "[^/\\r\\n\\u2028\\u2029$()*+.?\\[\\]^{|}\\\\]"
+            "value": "[\\x01-\\u{ffff}&&[^/\\r\\n\\u2028\\u2029$()*+.?\\[\\]^{|}\\\\]]"
           },
           "named": true,
           "value": "regex_source_character"

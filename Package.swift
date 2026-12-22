@@ -6,21 +6,6 @@ import PackageDescription
 let testFiles = try FileManager.default.contentsOfDirectory(
   atPath: "\(Context.packageDirectory)/test/swift")
 
-let parsers = [
-  (name: "TreeSitterJsModuleParser", path: "."),
-  (name: "TreeSitterJsScriptParser", path: "js_script"),
-]
-
-let parserTargets = parsers.map {
-  Target.target(
-    name: $0.name,
-    path: $0.path,
-    sources: ["src/parser.c"],
-    resources: [.copy("queries")],
-    publicHeadersPath: "src/tree_sitter"
-  )
-}
-
 let package = Package(
   name: "TreeSitterJavascript",
   products: [
@@ -33,14 +18,15 @@ let package = Package(
   targets: [
     .target(
       name: "TreeSitterJavascript",
-      dependencies: parsers.map { .target(name: $0.name) },
       path: ".",
-      sources: parsers.map { "\($0.path)/src/scanner.c" },
-      resources: [.copy("common/queries")],
+      sources: [
+        "src/parser.c", "src/scanner.c",
+        "js_script/src/parser.c", "js_script/src/scanner.c",
+      ],
+      resources: [.copy("queries")],
       publicHeadersPath: "bindings/swift",
       cSettings: [.headerSearchPath("src")]
-    )
-  ] + parserTargets + [
+    ),
     .testTarget(
       name: "TreeSitterJavascriptTests",
       dependencies: [
@@ -49,7 +35,7 @@ let package = Package(
       ],
       path: "test/swift",
       exclude: testFiles.filter { $0.hasSuffix(".js") }
-    )
+    ),
   ],
   cLanguageStandard: .c17
 )

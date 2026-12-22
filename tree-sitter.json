@@ -7,7 +7,7 @@
       "scope": "source.js",
       "path": ".",
       "file-types": ["js"],
-      "highlights": ["common/queries/highlights.scm", "queries/highlights.scm"],
+      "highlights": ["queries/highlights.scm", "queries/js_module/highlights.scm"],
       "external-files": [
         "common/grammar.js",
         "common/scanner.h",
@@ -23,7 +23,7 @@
       "title": "JavaScript (Script)",
       "scope": "source.js.script",
       "path": "js_script",
-      "highlights": ["common/queries/highlights.scm", "js_script/queries/highlights.scm"],
+      "highlights": ["queries/highlights.scm", "queries/js_script/highlights.scm"],
       "external-files": [
         "common/grammar.js",
         "common/scanner.h",

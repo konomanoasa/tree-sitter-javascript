@@ -72,8 +72,8 @@ test("grammar names, scopes, paths and file types match the supported languages"
   assert.deepEqual(
     configuration.grammars.map(({ highlights }) => highlights),
     [
-      ["common/queries/highlights.scm", "queries/highlights.scm"],
-      ["common/queries/highlights.scm", "js_script/queries/highlights.scm"],
+      ["queries/highlights.scm", "queries/js_module/highlights.scm"],
+      ["queries/highlights.scm", "queries/js_script/highlights.scm"],
     ],
   );
 });

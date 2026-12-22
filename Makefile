@@ -9,7 +9,7 @@ DATADIR ?= $(PREFIX)/share
 INCLUDEDIR ?= $(PREFIX)/include
 LIBDIR ?= $(PREFIX)/lib
 PCLIBDIR ?= $(LIBDIR)/pkgconfig
-TS ?= tree-sitter
+NODE ?= node
 
 BUILD := bindings/c/build
 OBJECTS := $(BUILD)/js_module_parser.o $(BUILD)/js_module_scanner.o \
@@ -61,10 +61,7 @@ $(STATIC): $(OBJECTS)
 $(BUILD)/$(SHARED): $(OBJECTS)
 	$(CC) $(LDFLAGS) $(SHARED_FLAGS) $^ $(LDLIBS) -o $@
 
-$(BUILD)/js_module-highlights.scm: common/queries/highlights.scm queries/highlights.scm
-$(BUILD)/js_script-highlights.scm: common/queries/highlights.scm js_script/queries/highlights.scm
-
-$(QUERIES): | $(BUILD)
+$(QUERIES): $(BUILD)/%-highlights.scm: queries/highlights.scm queries/%/highlights.scm | $(BUILD)
 	cat $^ > $@
 
 $(PC): bindings/c/$(NAME).pc.in | $(BUILD)
@@ -107,4 +104,4 @@ clean:
 	$(RM) $(OBJECTS) $(STATIC) $(BUILD)/$(SHARED) $(BUILD)/$(SHARED).a $(PC) $(QUERIES)
 
 test:
-	$(TS) test
+	$(NODE) scripts/tree-sitter.js test-corpus --rebuild

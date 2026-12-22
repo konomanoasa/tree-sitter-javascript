@@ -262,35 +262,29 @@ function copyFiles(paths, destinationRoot) {
 }
 
 function testCorpus(runner, args) {
-  const update = args.some(
-    (arg) => arg === "--update" || /^-[dD0rh]*u/.test(arg),
-  );
   if (
-    !update &&
     args.some(
       (arg) =>
-        ["--debug-graph", "--open-log"].includes(arg) || /^-[d0rh]*D/.test(arg),
+        ["--debug-graph", "--open-log"].includes(arg) ||
+        /^-[d0rhu]*D/.test(arg),
     )
   ) {
     throw new Error("Use tree-sitter test directly to keep debug output.");
   }
-  const cwd = update ? root : join(runner.directory, "corpus");
-  if (!update) {
-    copyFiles(
-      [
-        "package.json",
-        ...grammars.flatMap(({ path, externalFiles, highlights }) => [
-          join(path, "grammar.js"),
-          join(path, "src"),
-          ...externalFiles,
-          ...highlights,
-        ]),
-        "test/corpus",
-        "tree-sitter.json",
-      ],
-      cwd,
-    );
-  }
+  const cwd = join(runner.directory, "corpus");
+  copyFiles(
+    [
+      "package.json",
+      ...grammars.flatMap(({ path, externalFiles }) => [
+        join(path, "grammar.js"),
+        join(path, "src"),
+        ...externalFiles,
+      ]),
+      "tree-sitter.json",
+    ],
+    cwd,
+  );
+  symlinkSync(join(root, "test"), join(cwd, "test"), "junction");
   return resultStatus(runner.run(["test", ...args], { cwd, stdio: "inherit" }));
 }
 
@@ -324,7 +318,7 @@ function checkQueries() {
     readFileSync(join(root, ".tsqueryrc.json"), "utf8"),
   );
   for (const { name, highlights } of grammars) {
-    const parser_aliases = { ...config.parser_aliases, common: name };
+    const parser_aliases = { ...config.parser_aliases, queries: name };
     const result = spawnSync(
       "ts_query_ls",
       [
@@ -332,7 +326,7 @@ function checkQueries() {
         "--format",
         "--config",
         JSON.stringify({ ...config, parser_aliases }),
-        ...highlights.map(dirname),
+        ...highlights,
       ],
       {
         cwd: root,

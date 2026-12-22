@@ -54,16 +54,19 @@ install(TARGETS tree-sitter-javascript)
 install(FILES bindings/c/tree_sitter/tree-sitter-javascript.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/tree_sitter")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-javascript.pc" DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-  common/queries/highlights.scm queries/highlights.scm js_script/queries/highlights.scm
+  queries/highlights.scm queries/js_module/highlights.scm queries/js_script/highlights.scm
 )
-file(READ common/queries/highlights.scm common)
-function(install_highlights grammar path)
-  file(READ "${path}" specific)
+file(READ queries/highlights.scm common)
+function(install_highlights grammar)
+  file(READ "queries/${grammar}/highlights.scm" specific)
   set(query "${CMAKE_CURRENT_BINARY_DIR}/${grammar}-highlights.scm")
   file(WRITE "${query}" "${common}${specific}")
   install(FILES "${query}" DESTINATION "${CMAKE_INSTALL_DATADIR}/tree-sitter/queries/${grammar}" RENAME highlights.scm)
 endfunction()
-install_highlights(js_module queries/highlights.scm)
-install_highlights(js_script js_script/queries/highlights.scm)
+install_highlights(js_module)
+install_highlights(js_script)
 
-add_custom_target(ts-test COMMAND tree-sitter test WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+add_custom_target(ts-test
+  COMMAND node scripts/tree-sitter.js test-corpus --rebuild
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+)

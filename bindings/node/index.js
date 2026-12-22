@@ -8,12 +8,12 @@ function read(path) {
   return readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 }
 
-const common = read("common/queries/highlights.scm");
+const common = read("queries/highlights.scm");
 
 function language(name, path = name) {
   const result = binding[name];
   result.nodeTypeInfo = JSON.parse(read(`${path}/src/node-types.json`));
-  result.HIGHLIGHTS_QUERY = common + read(`${path}/queries/highlights.scm`);
+  result.HIGHLIGHTS_QUERY = common + read(`queries/${name}/highlights.scm`);
   return result;
 }
 

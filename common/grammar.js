@@ -23,12 +23,14 @@ function commaList(member) {
   return seq(separated(member), optional(","));
 }
 
-function leadingItems(item, elision = false) {
-  return repeat1(seq(elision ? optional(item) : item, ","));
-}
-
-function patternList(open, leading, item, rest, close) {
-  return seq(open, optional(leading), optional(choice(item, rest)), close);
+function patternList(open, element, rest, close) {
+  const beforeComma = open === "[" ? optional(element) : element;
+  return seq(
+    open,
+    repeat(seq(beforeComma, ",")),
+    optional(choice(element, rest)),
+    close,
+  );
 }
 
 function infix(left, operator, right) {
@@ -225,17 +227,10 @@ const expressions = {
     ),
   assignment_rest: ($) => seq("...", field("argument", $._assignment_target)),
   assignment_array_pattern: ($) =>
-    patternList(
-      "[",
-      leadingItems($._assignment_element, true),
-      $._assignment_element,
-      $.assignment_rest,
-      "]",
-    ),
+    patternList("[", $._assignment_element, $.assignment_rest, "]"),
   assignment_object_pattern: ($) =>
     patternList(
       "{",
-      leadingItems($._assignment_property),
       $._assignment_property,
       alias($._assignment_rest_property, $.public_assignment_rest),
       "}",
@@ -612,11 +607,6 @@ function arrowFunction($, mode, script) {
             seq($._concise_start, field("body", $[`_${kind}__assignment`])),
           );
     };
-    const asyncParameters = [parameters($, listMode, body)];
-    if (script && generator && body === "function_body")
-      asyncParameters.push(
-        alias($._bare_yield_parameters, $.public_formal_parameters),
-      );
     return choice(
       seq(
         field(
@@ -639,7 +629,7 @@ function arrowFunction($, mode, script) {
               $,
               mode,
               script,
-              field("parameters", choice(...asyncParameters)),
+              field("parameters", parameters($, listMode, body)),
               asyncArrow,
             ),
           ),
@@ -948,24 +938,10 @@ const parameterRules = {
   assignment_pattern: ($) =>
     seq(field("left", $._binding), "=", field("right", $._assignment)),
   rest_pattern: ($) => seq("...", field("argument", $._binding)),
-  _leading_elements: ($) => leadingItems($._binding_element, true),
   array_pattern: ($) =>
-    patternList(
-      "[",
-      $._leading_elements,
-      $._binding_element,
-      $.rest_pattern,
-      "]",
-    ),
-  _leading_properties: ($) => leadingItems($._binding_property),
+    patternList("[", $._binding_element, $.rest_pattern, "]"),
   object_pattern: ($) =>
-    patternList(
-      "{",
-      $._leading_properties,
-      $._binding_property,
-      $.rest_property,
-      "}",
-    ),
+    patternList("{", $._binding_property, $.rest_property, "}"),
   _binding_property: ($) =>
     choice(
       $.pair_pattern,
@@ -985,86 +961,8 @@ const parameterRules = {
       field("right", $._assignment),
     ),
   rest_property: ($) => seq("...", field("argument", $._binding_identifier)),
-  _leading_parameters: ($) => leadingItems($._binding_element),
   formal_parameters: ($) =>
-    patternList(
-      "(",
-      $._leading_parameters,
-      $._binding_element,
-      $.rest_pattern,
-      ")",
-    ),
-};
-
-function bareYieldList(open, leading, item, bareItem, rest, bareRest, close) {
-  const either = choice(item, bareItem);
-  return seq(
-    open,
-    optional(leading),
-    choice(
-      seq(
-        bareItem,
-        optional(
-          seq(
-            ",",
-            optional(leadingItems(either, open === "[")),
-            optional(choice(either, rest, bareRest)),
-          ),
-        ),
-      ),
-      bareRest,
-    ),
-    close,
-  );
-}
-
-const bareYieldParameterRules = {
-  _bare_yield_binding: ($) =>
-    choice(
-      $._bare_yield_identifier,
-      alias($._bare_yield_array_pattern, $.public_array_pattern),
-      alias($._bare_yield_object_pattern, $.public_object_pattern),
-    ),
-  _bare_yield_rest_pattern: ($) =>
-    seq("...", field("argument", $._bare_yield_binding)),
-  _bare_yield_array_pattern: ($) =>
-    bareYieldList(
-      "[",
-      $._leading_elements,
-      $._binding_element,
-      $._bare_yield_binding,
-      $.rest_pattern,
-      alias($._bare_yield_rest_pattern, $.public_rest_pattern),
-      "]",
-    ),
-  _bare_yield_object_pattern: ($) =>
-    bareYieldList(
-      "{",
-      $._leading_properties,
-      $._binding_property,
-      alias($._bare_yield_pair_pattern, $.public_pair_pattern),
-      $.rest_property,
-      alias($._bare_yield_rest_property, $.public_rest_property),
-      "}",
-    ),
-  _bare_yield_pair_pattern: ($) =>
-    seq(
-      field("name", $._property_name),
-      ":",
-      field("value", $._bare_yield_binding),
-    ),
-  _bare_yield_rest_property: ($) =>
-    seq("...", field("argument", $._bare_yield_identifier)),
-  _bare_yield_parameters: ($) =>
-    bareYieldList(
-      "(",
-      $._leading_parameters,
-      $._binding_element,
-      $._bare_yield_binding,
-      $.rest_pattern,
-      alias($._bare_yield_rest_pattern, $.public_rest_pattern),
-      ")",
-    ),
+    patternList("(", $._binding_element, $.rest_pattern, ")"),
 };
 
 function classDefinition($, form, script) {
@@ -1274,7 +1172,6 @@ function createContextRules(script) {
     const async =
       mode === "module" || mode === "async" || mode === "async_generator";
     const generator = mode === "generator" || mode === "async_generator";
-    const bareYield = script && generator;
     const coroutineExpressions = {};
     if (async) {
       coroutineExpressions.await_expression = ($) =>
@@ -1299,7 +1196,6 @@ function createContextRules(script) {
     const rules = {
       ...expressions,
       ...functionAndClassRules(mode, script),
-      ...(bareYield ? bareYieldParameterRules : {}),
       ...(list ? {} : statementRules(mode, async, script)),
       ...(script
         ? {
@@ -1342,7 +1238,6 @@ function createContextRules(script) {
           expressions._assignment($),
           $.arrow_function,
           ...(generator ? [$.yield_expression] : []),
-          ...(bareYield ? [$._bare_yield_identifier] : []),
         ),
       _unary: ($) =>
         choice(expressions._unary($), ...(async ? [$.await_expression] : [])),
@@ -1375,25 +1270,6 @@ function scriptConflicts($) {
     );
     const ordinaryBinding = rule("binding_identifier", "ordinary");
     return [
-      ...(generator
-        ? [
-            [rule("yield_expression"), $._yield_name],
-            [rule("no_in_yield_expression"), $._yield_name],
-            [rule("assignment"), rule("bare_yield_binding")],
-            [rule("assignment"), rule("bare_yield_rest_property")],
-            [
-              rule("open_array"),
-              rule("array_pattern"),
-              rule("bare_yield_array_pattern"),
-            ],
-            [
-              rule("open_array"),
-              rule("array_pattern"),
-              rule("bare_yield_array_pattern"),
-              rule("assignment_array_pattern"),
-            ],
-          ]
-        : []),
       [rule("simple_parameters"), binding],
       [rule("object_method"), ordinaryBinding],
       [rule("method_definition"), ordinaryBinding],
@@ -2494,17 +2370,6 @@ export default function defineGrammar(goal) {
                     alias($._legacy_decimal_integer, $.decimal_digits),
                     $._decimal_suffix,
                   ),
-                ),
-              ),
-            _yield_name: ($) => alias("yield", $.identifier),
-            _bare_yield_identifier: ($) =>
-              prec.dynamic(
-                -1,
-                seq(
-                  $._yield_name,
-                  $._call_only,
-                  $._non_strict,
-                  $._arrow_restored,
                 ),
               ),
             _eval_identifier: ($) => choice(...evalIdentifiers($)),

@@ -50,9 +50,11 @@ const cases = [
     name: "An async arrow head follows edits to the enclosing generator marker",
     initial: "function g() { async (yield) => 0; }",
     edits: [
-      ["function g", "function* g", false],
+      ["function g", "function* g", true],
+      [" => 0", "", false],
+      [");", ") => 0;", true],
       ["(yield)", "(yi\\u0065ld)", true],
-      ["(yi\\u0065ld)", "(yield)", false],
+      ["(yi\\u0065ld)", "(yield)", true],
       ["(yield)", "({yield: x})", false],
       ["{yield: x}", "{yield}", true],
       ["function* g", "function g", false],

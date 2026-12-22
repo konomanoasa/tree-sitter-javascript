@@ -509,15 +509,15 @@ async (v = function() { return await; }) => v;
       body: (identifier))))
 
 ==================
-A generator async arrow binds a bare yield and reads it in a default initializer
+An async arrow in an ordinary non-strict function can bind yield and use it in a default
 :language(js_script)
 ==================
-function* g(){ async (yield, x = yield) => x; async ([yield]) => 0; }
+function g(){ async (yield, x = yield) => x; }
 
 ---
 
 (script
-  (generator_declaration
+  (function_declaration
     name: (identifier)
     parameters: (formal_parameters)
     body: (statement_block
@@ -528,50 +528,46 @@ function* g(){ async (yield, x = yield) => x; async ([yield]) => 0; }
             (assignment_pattern
               left: (identifier)
               right: (identifier)))
-          body: (identifier)))
-      (expression_statement
-        expression: (arrow_function
-          parameters: (formal_parameters
-            (array_pattern
-              (identifier)))
-          body: (number
-            (decimal_digits)))))))
+          body: (identifier))))))
 
 ==================
-An async generator async arrow can bind bare yield after a colon or spread
+A generator excludes a bare yield parameter in an async arrow head
 :language(js_script)
+:error
 ==================
-async function* g(){ async ({key: yield}) => 0; async (...yield) => 0; }
+function* g(){ async (yield) => 0; }
 
 ---
 
-(script
-  (async_generator_declaration
-    name: (identifier)
-    parameters: (formal_parameters)
-    body: (statement_block
-      (expression_statement
-        expression: (arrow_function
-          parameters: (formal_parameters
-            (object_pattern
-              (pair_pattern
-                name: (identifier)
-                value: (identifier))))
-          body: (number
-            (decimal_digits))))
-      (expression_statement
-        expression: (arrow_function
-          parameters: (formal_parameters
-            (rest_pattern
-              argument: (identifier)))
-          body: (number
-            (decimal_digits)))))))
+
 
 ==================
-Bindings can surround a bare yield in the nested patterns of a generator async arrow
+An async generator excludes bare yield in an async arrow parameter default
+:language(js_script)
+:error
+==================
+async function* g(){ async (x = yield) => x; }
+
+---
+
+
+
+==================
+A yield expression inside a nested call still belongs to the async arrow head
+:language(js_script)
+:error
+==================
+function* g(){ async (x = async(yield)) => x; }
+
+---
+
+
+
+==================
+A yield expression in a nested generator body belongs to that generator
 :language(js_script)
 ==================
-function* g(){ async ({a: [b, yield, ...c], ...d}, e, ...[yield]) => 0; }
+function* g(){ async (x = function*(){ yield; }) => x; }
 
 ---
 
@@ -583,22 +579,58 @@ function* g(){ async ({a: [b, yield, ...c], ...d}, e, ...[yield]) => 0; }
       (expression_statement
         expression: (arrow_function
           parameters: (formal_parameters
-            (object_pattern
-              (pair_pattern
-                name: (identifier)
-                value: (array_pattern
-                  (identifier)
-                  (identifier)
-                  (rest_pattern
-                    argument: (identifier))))
-              (rest_property
-                argument: (identifier)))
-            (identifier)
-            (rest_pattern
-              argument: (array_pattern
-                (identifier))))
-          body: (number
-            (decimal_digits)))))))
+            (assignment_pattern
+              left: (identifier)
+              right: (generator_expression
+                parameters: (formal_parameters)
+                body: (statement_block
+                  (expression_statement
+                    expression: (yield_expression))))))
+          body: (identifier))))))
+
+==================
+A generator excludes a yield binding between elements of a nested async arrow parameter
+:language(js_script)
+:error
+==================
+function* g(){ async ({a: [b, yield, ...c], ...d}, e) => 0; }
+
+---
+
+
+
+==================
+An async generator excludes a yield binding after a property key in an async arrow head
+:language(js_script)
+:error
+==================
+async function* g(){ async ({key: yield}) => 0; }
+
+---
+
+
+
+==================
+An async generator excludes a yield rest parameter in an async arrow head
+:language(js_script)
+:error
+==================
+async function* g(){ async (...yield) => 0; }
+
+---
+
+
+
+==================
+A generator excludes yield in an array pattern inside an async arrow rest parameter
+:language(js_script)
+:error
+==================
+function* g(){ async (x, ...[yield]) => 0; }
+
+---
+
+
 
 ==================
 Layout can separate new.target where new also constructs a leading-dot fraction

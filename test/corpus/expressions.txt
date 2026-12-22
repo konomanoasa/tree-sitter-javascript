@@ -226,6 +226,87 @@ function* g(){ async(yield); }
             (yield_expression)))))))
 
 ==================
+A Script list after async holds nested arrays and arrows as arguments and as parameters
+:language(js_script)
+==================
+async (x = [[], []], y = (z) => z); async (x = [[], []], y = (z) => z) => x;
+
+---
+
+(script
+  (expression_statement
+    expression: (call_expression
+      function: (identifier)
+      arguments: (arguments
+        (assignment_expression
+          left: (identifier)
+          right: (array
+            (array)
+            (array)))
+        (assignment_expression
+          left: (identifier)
+          right: (arrow_function
+            parameters: (formal_parameters
+              (identifier))
+            body: (identifier))))))
+  (expression_statement
+    expression: (arrow_function
+      parameters: (formal_parameters
+        (assignment_pattern
+          left: (identifier)
+          right: (array
+            (array)
+            (array)))
+        (assignment_pattern
+          left: (identifier)
+          right: (arrow_function
+            parameters: (formal_parameters
+              (identifier))
+            body: (identifier))))
+      body: (identifier))))
+
+==================
+A Module generator list after async takes a yield argument or nested parameter defaults
+:language(js_module)
+==================
+function* g(){ async (x = [[], []], y = yield); async (x = [[], []], y = (z) => z) => x; }
+
+---
+
+(module
+  (generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement
+        expression: (call_expression
+          function: (identifier)
+          arguments: (arguments
+            (assignment_expression
+              left: (identifier)
+              right: (array
+                (array)
+                (array)))
+            (assignment_expression
+              left: (identifier)
+              right: (yield_expression)))))
+      (expression_statement
+        expression: (arrow_function
+          parameters: (formal_parameters
+            (assignment_pattern
+              left: (identifier)
+              right: (array
+                (array)
+                (array)))
+            (assignment_pattern
+              left: (identifier)
+              right: (arrow_function
+                parameters: (formal_parameters
+                  (identifier))
+                body: (identifier))))
+          body: (identifier))))))
+
+==================
 Optional calls own arguments and computed members own indices
 :language(js_module)
 ==================
@@ -487,6 +568,39 @@ async function* g(){ async ({key: yield}) => 0; async (...yield) => 0; }
             (decimal_digits)))))))
 
 ==================
+Bindings can surround a bare yield in the nested patterns of a generator async arrow
+:language(js_script)
+==================
+function* g(){ async ({a: [b, yield, ...c], ...d}, e, ...[yield]) => 0; }
+
+---
+
+(script
+  (generator_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement
+        expression: (arrow_function
+          parameters: (formal_parameters
+            (object_pattern
+              (pair_pattern
+                name: (identifier)
+                value: (array_pattern
+                  (identifier)
+                  (identifier)
+                  (rest_pattern
+                    argument: (identifier))))
+              (rest_property
+                argument: (identifier)))
+            (identifier)
+            (rest_pattern
+              argument: (array_pattern
+                (identifier))))
+          body: (number
+            (decimal_digits)))))))
+
+==================
 Layout can separate new.target where new also constructs a leading-dot fraction
 :language(js_module)
 ==================
@@ -617,6 +731,28 @@ A yield expression with an identifier operand cannot be reinterpreted as an asyn
 :error
 ==================
 function* g(){ async (x = yield y) => 0; }
+
+---
+
+
+
+==================
+A generator function in an async arrow default does not permit await in a later default
+:language(js_script)
+:error
+==================
+async (x = function*(){}, y = await) => 1;
+
+---
+
+
+
+==================
+An async arrow nested in a generator async arrow does not permit yield in a later default
+:language(js_module)
+:error
+==================
+function* g(){ async (x = async (y) => y, z = yield) => 1; }
 
 ---
 

@@ -1,10 +1,7 @@
 import {
-  identifierContinue,
-  identifierStart,
   regexIdentifierContinue,
   regexIdentifierStart,
 } from "../unicode/characters.js";
-import { characterClass } from "../unicode/ranges.js";
 import tokens from "./tokens.json" with { type: "json" };
 
 const reservedWords = [
@@ -14,7 +11,6 @@ const reservedWords = [
   "yield",
 ].sort();
 
-// The word lexer stops before identifier escapes.
 function boundedWord($, token) {
   return seq(token, $._word_boundary);
 }
@@ -27,14 +23,12 @@ function commaList(member) {
   return seq(separated(member), optional(","));
 }
 
-function patternList(open, element, rest, close) {
-  const beforeComma = open === "[" ? optional(element) : element;
-  return seq(
-    open,
-    repeat(seq(beforeComma, ",")),
-    optional(choice(element, rest)),
-    close,
-  );
+function leadingItems(item, elision = false) {
+  return repeat1(seq(elision ? optional(item) : item, ","));
+}
+
+function patternList(open, leading, item, rest, close) {
+  return seq(open, optional(leading), optional(choice(item, rest)), close);
 }
 
 function infix(left, operator, right) {
@@ -160,11 +154,43 @@ function updateExpression($, script) {
           )
         : argument,
     ),
-    seq(argument, postfix),
+    seq(argument, postfix, optional($._closed)),
     ...(script
-      ? [seq(field("argument", $._call_target), postfix, $._non_strict)]
+      ? [
+          seq(
+            field("argument", $._call_target),
+            postfix,
+            $._non_strict,
+            optional($._closed),
+          ),
+        ]
       : []),
   );
+}
+
+function addModeRules(target, mode, rules, local, prefix = "") {
+  const symbols = ($) =>
+    new Proxy(
+      {},
+      {
+        get(_, name) {
+          if (typeof name !== "string") return undefined;
+          if (name.startsWith("public_")) return $[prefix + name.slice(7)];
+          if (Object.hasOwn(rules, name)) {
+            const symbol = $[local(mode, name)];
+            return name.startsWith("_")
+              ? symbol
+              : alias(symbol, $[prefix + name]);
+          }
+          const [, other, rule] = name.match(/^_(\w+?)__(\w+)$/) ?? [];
+          return $[other ? local(other, rule) : name];
+        },
+      },
+    );
+  for (const [name, build] of Object.entries(rules)) {
+    const key = local(mode, name);
+    if (!Object.hasOwn(target, key)) target[key] = ($) => build(symbols($));
+  }
 }
 
 const expressions = {
@@ -199,10 +225,17 @@ const expressions = {
     ),
   assignment_rest: ($) => seq("...", field("argument", $._assignment_target)),
   assignment_array_pattern: ($) =>
-    patternList("[", $._assignment_element, $.assignment_rest, "]"),
+    patternList(
+      "[",
+      leadingItems($._assignment_element, true),
+      $._assignment_element,
+      $.assignment_rest,
+      "]",
+    ),
   assignment_object_pattern: ($) =>
     patternList(
       "{",
+      leadingItems($._assignment_property),
       $._assignment_property,
       alias($._assignment_rest_property, $.public_assignment_rest),
       "}",
@@ -313,6 +346,7 @@ const expressions = {
       alias($._super_call, $.call_expression),
       alias($._tag_call, $.tagged_template),
       alias($._invoke, $.call_expression),
+      alias($._async_invoke, $.call_expression),
       alias($._access_after_call, $.member_expression),
     ),
   meta_property: () =>
@@ -450,6 +484,37 @@ function bindingRule(body, script) {
     : "binding_identifier";
 }
 
+function withoutOuterArrow($, ...rules) {
+  return choice(
+    seq(...rules),
+    seq($._arrow_saved, ...rules, $._arrow_restored),
+  );
+}
+
+function awaitNames($) {
+  return [
+    alias("await", $.public_identifier),
+    alias($._escaped_await, $.public_identifier),
+  ];
+}
+
+function functionTail($, mode, body) {
+  const tail = [
+    field("parameters", parameters($, mode, body)),
+    blockBody($, mode, body),
+  ];
+  return mode.includes("generator")
+    ? withoutOuterArrow($, ...tail)
+    : seq(...tail);
+}
+
+function functionName($, form, mode, binding, script) {
+  if (!script || form === "declaration") return $[`_${binding}`];
+  return mode === "generator"
+    ? choice($[`_async_generator__${binding}`], ...awaitNames($))
+    : $[`_${mode}__${binding}`];
+}
+
 function functionRules(form, script = false) {
   const rules = {};
   for (const [kind, mode] of functionModes) {
@@ -467,14 +532,11 @@ function functionRules(form, script = false) {
           const binding = bindingRule(body, script);
           const name = field(
             "name",
-            script && form === "expression"
-              ? $[`_${mode}__${binding}`]
-              : $[`_${binding}`],
+            functionName($, form, mode, binding, script),
           );
           return seq(
             form === "declaration" ? name : optional(name),
-            field("parameters", parameters($, mode, body)),
-            blockBody($, mode, body),
+            functionTail($, mode, body),
           );
         }),
       );
@@ -493,58 +555,106 @@ function method($, name, prefix, mode) {
   return seq(
     ...prefix,
     field("name", name),
-    withFunctionBody((body) =>
-      seq(
-        field("parameters", parameters($, mode, body)),
-        blockBody($, mode, body),
-      ),
+    withFunctionBody((body) => functionTail($, mode, body)),
+  );
+}
+
+const asyncListModes = new Set([
+  "await_reserved",
+  "generator",
+  "async_generator",
+]);
+
+function asyncListMode(mode, script) {
+  return script && mode === "ordinary" ? "await_reserved" : mode;
+}
+
+function asyncList($, mode, script, ...rules) {
+  const listMode = asyncListMode(mode, script);
+  if (!asyncListModes.has(listMode)) return seq(...rules);
+  const outermost = seq($._async_list_start, ...rules, $._async_list_end);
+  return listMode === mode
+    ? choice(outermost, seq(...rules))
+    : withoutOuterArrow($, outermost);
+}
+
+function asyncInvoke($, mode, script) {
+  const listArguments = $[`_${asyncListMode(mode, script)}__arguments`];
+  return seq(
+    field("function", alias($._async_list_word, $.public_identifier)),
+    asyncList(
+      $,
+      mode,
+      script,
+      field("arguments", alias(listArguments, $.public_arguments)),
     ),
   );
 }
 
-function arrowFunction($, kind, outer, asynchronous, script) {
-  const async = kind === "async";
-  const generator = outer.includes("generator");
-  let parameterMode = outer;
-  if (async) {
-    if (script && generator)
-      parameterMode = asynchronous
-        ? "async_generator_head_cover"
-        : "generator_head_cover";
-    else
-      parameterMode = asynchronous
-        ? "async"
-        : script
-          ? "await_reserved"
-          : "ordinary";
-  }
-  return seq(
-    ...(async ? [alias($._async_modifier, "async")] : []),
-    withFunctionBody((body) => {
-      const binding = bindingRule(body, script);
-      const bindingMode = generator ? "async_generator" : "async";
-      const name =
-        script && async ? $[`_${bindingMode}__${binding}`] : $[`_${binding}`];
-      const block = blockBody($, kind, body);
-      return seq(
-        field("parameters", choice(name, parameters($, parameterMode, body))),
-        alias($._arrow, "=>"),
-        body === "directive_body"
-          ? block
-          : choice(
-              block,
-              seq($._concise_start, field("body", $[`_${kind}__assignment`])),
-            ),
+function arrowFunction($, mode, script) {
+  const generator = mode.includes("generator");
+  const arrow = alias($._arrow, "=>");
+  const listMode = asyncListMode(mode, script);
+  const asyncArrow = asyncListModes.has(listMode)
+    ? alias($._async_arrow, "=>")
+    : arrow;
+  return withFunctionBody((body) => {
+    const binding = bindingRule(body, script);
+    const asyncBinding = script
+      ? `${generator ? "async_generator" : "async"}__${binding}`
+      : binding;
+    const conciseBody = (kind) => {
+      const block = seq(blockBody($, kind, body), optional($._closed));
+      return body === "directive_body"
+        ? block
+        : choice(
+            block,
+            seq($._concise_start, field("body", $[`_${kind}__assignment`])),
+          );
+    };
+    const asyncParameters = [parameters($, listMode, body)];
+    if (script && generator && body === "function_body")
+      asyncParameters.push(
+        alias($._bare_yield_parameters, $.public_formal_parameters),
       );
-    }),
-  );
+    return choice(
+      seq(
+        field(
+          "parameters",
+          choice($[`_${binding}`], parameters($, mode, body)),
+        ),
+        arrow,
+        conciseBody("ordinary"),
+      ),
+      seq(
+        choice(
+          seq(
+            alias($._async_modifier, "async"),
+            field("parameters", $[`_${asyncBinding}`]),
+            arrow,
+          ),
+          seq(
+            alias($._async_list_word, "async"),
+            asyncList(
+              $,
+              mode,
+              script,
+              field("parameters", choice(...asyncParameters)),
+              asyncArrow,
+            ),
+          ),
+        ),
+        conciseBody("async"),
+      ),
+    );
+  });
 }
 
-function optionalOperandStatement($, keyword, name, operand) {
+function jumpStatement($, keyword) {
   return seq(
     keyword,
-    optional(seq($._restricted_operand, field(name, operand))),
-    $._semicolon,
+    optional(seq($._restricted_operand, field("label", $._identifier))),
+    $._closed_semicolon,
   );
 }
 
@@ -645,7 +755,10 @@ function statementRules(mode, asynchronous, script) {
         $._semicolon,
       ),
     variable_declarator: ($) =>
-      choice(field("name", $._binding_identifier), $._initialized_declarator),
+      choice(
+        seq(field("name", $._binding_identifier), optional($._closed)),
+        $._initialized_declarator,
+      ),
     _initialized_declarator: ($) =>
       seq(field("name", $._binding), $._initializer),
     ...functionRules("declaration", script),
@@ -770,12 +883,14 @@ function statementRules(mode, asynchronous, script) {
         field("right", $._assignment),
         ")",
       ),
-    break_statement: ($) =>
-      optionalOperandStatement($, "break", "label", $._identifier),
-    continue_statement: ($) =>
-      optionalOperandStatement($, "continue", "label", $._identifier),
+    break_statement: ($) => jumpStatement($, "break"),
+    continue_statement: ($) => jumpStatement($, "continue"),
     return_statement: ($) =>
-      optionalOperandStatement($, "return", "argument", $._expression),
+      seq(
+        "return",
+        optional(seq($._restricted_operand, field("argument", $._expression))),
+        $._semicolon,
+      ),
     throw_statement: ($) =>
       seq(
         "throw",
@@ -783,7 +898,7 @@ function statementRules(mode, asynchronous, script) {
         field("argument", $._expression),
         $._semicolon,
       ),
-    debugger_statement: ($) => seq("debugger", $._semicolon),
+    debugger_statement: ($) => seq("debugger", $._closed_semicolon),
     switch_statement: ($) =>
       seq(
         "switch",
@@ -826,46 +941,131 @@ function statementRules(mode, asynchronous, script) {
   };
 }
 
-function parameterRules(coverYield) {
-  const withBareYield = ($, binding) =>
-    coverYield ? choice(binding, $._bare_yield_identifier) : binding;
-  return {
-    _binding: ($) =>
-      choice($._binding_identifier, $.array_pattern, $.object_pattern),
-    _binding_element: ($) =>
-      choice(withBareYield($, $._binding), $.assignment_pattern),
-    assignment_pattern: ($) =>
-      seq(field("left", $._binding), "=", field("right", $._assignment)),
-    rest_pattern: ($) =>
-      seq("...", field("argument", withBareYield($, $._binding))),
-    array_pattern: ($) =>
-      patternList("[", $._binding_element, $.rest_pattern, "]"),
-    object_pattern: ($) =>
-      patternList("{", $._binding_property, $.rest_property, "}"),
-    _binding_property: ($) =>
-      choice(
-        $.pair_pattern,
-        $._binding_identifier,
-        $.shorthand_assignment_pattern,
-      ),
-    pair_pattern: ($) =>
+const parameterRules = {
+  _binding: ($) =>
+    choice($._binding_identifier, $.array_pattern, $.object_pattern),
+  _binding_element: ($) => choice($._binding, $.assignment_pattern),
+  assignment_pattern: ($) =>
+    seq(field("left", $._binding), "=", field("right", $._assignment)),
+  rest_pattern: ($) => seq("...", field("argument", $._binding)),
+  _leading_elements: ($) => leadingItems($._binding_element, true),
+  array_pattern: ($) =>
+    patternList(
+      "[",
+      $._leading_elements,
+      $._binding_element,
+      $.rest_pattern,
+      "]",
+    ),
+  _leading_properties: ($) => leadingItems($._binding_property),
+  object_pattern: ($) =>
+    patternList(
+      "{",
+      $._leading_properties,
+      $._binding_property,
+      $.rest_property,
+      "}",
+    ),
+  _binding_property: ($) =>
+    choice(
+      $.pair_pattern,
+      $._binding_identifier,
+      $.shorthand_assignment_pattern,
+    ),
+  pair_pattern: ($) =>
+    seq(
+      field("name", $._property_name),
+      ":",
+      field("value", $._binding_element),
+    ),
+  shorthand_assignment_pattern: ($) =>
+    seq(
+      field("left", $._binding_identifier),
+      "=",
+      field("right", $._assignment),
+    ),
+  rest_property: ($) => seq("...", field("argument", $._binding_identifier)),
+  _leading_parameters: ($) => leadingItems($._binding_element),
+  formal_parameters: ($) =>
+    patternList(
+      "(",
+      $._leading_parameters,
+      $._binding_element,
+      $.rest_pattern,
+      ")",
+    ),
+};
+
+function bareYieldList(open, leading, item, bareItem, rest, bareRest, close) {
+  const either = choice(item, bareItem);
+  return seq(
+    open,
+    optional(leading),
+    choice(
       seq(
-        field("name", $._property_name),
-        ":",
-        field("value", $._binding_element),
+        bareItem,
+        optional(
+          seq(
+            ",",
+            optional(leadingItems(either, open === "[")),
+            optional(choice(either, rest, bareRest)),
+          ),
+        ),
       ),
-    shorthand_assignment_pattern: ($) =>
-      seq(
-        field("left", $._binding_identifier),
-        "=",
-        field("right", $._assignment),
-      ),
-    rest_property: ($) =>
-      seq("...", field("argument", withBareYield($, $._binding_identifier))),
-    formal_parameters: ($) =>
-      patternList("(", $._binding_element, $.rest_pattern, ")"),
-  };
+      bareRest,
+    ),
+    close,
+  );
 }
+
+const bareYieldParameterRules = {
+  _bare_yield_binding: ($) =>
+    choice(
+      $._bare_yield_identifier,
+      alias($._bare_yield_array_pattern, $.public_array_pattern),
+      alias($._bare_yield_object_pattern, $.public_object_pattern),
+    ),
+  _bare_yield_rest_pattern: ($) =>
+    seq("...", field("argument", $._bare_yield_binding)),
+  _bare_yield_array_pattern: ($) =>
+    bareYieldList(
+      "[",
+      $._leading_elements,
+      $._binding_element,
+      $._bare_yield_binding,
+      $.rest_pattern,
+      alias($._bare_yield_rest_pattern, $.public_rest_pattern),
+      "]",
+    ),
+  _bare_yield_object_pattern: ($) =>
+    bareYieldList(
+      "{",
+      $._leading_properties,
+      $._binding_property,
+      alias($._bare_yield_pair_pattern, $.public_pair_pattern),
+      $.rest_property,
+      alias($._bare_yield_rest_property, $.public_rest_property),
+      "}",
+    ),
+  _bare_yield_pair_pattern: ($) =>
+    seq(
+      field("name", $._property_name),
+      ":",
+      field("value", $._bare_yield_binding),
+    ),
+  _bare_yield_rest_property: ($) =>
+    seq("...", field("argument", $._bare_yield_identifier)),
+  _bare_yield_parameters: ($) =>
+    bareYieldList(
+      "(",
+      $._leading_parameters,
+      $._binding_element,
+      $._bare_yield_binding,
+      $.rest_pattern,
+      alias($._bare_yield_rest_pattern, $.public_rest_pattern),
+      ")",
+    ),
+};
 
 function classDefinition($, form, script) {
   const name = field("name", $._binding_identifier);
@@ -877,10 +1077,10 @@ function classDefinition($, form, script) {
   );
 }
 
-function functionAndClassRules(mode, asynchronous, script) {
+function functionAndClassRules(mode, script) {
   return {
     _initializer: ($) => seq("=", field("value", $._assignment)),
-    ...parameterRules(false),
+    ...parameterRules,
     ...functionRules("expression", script),
     _simple_parameters: ($) =>
       seq(
@@ -892,11 +1092,8 @@ function functionAndClassRules(mode, asynchronous, script) {
         ),
         ")",
       ),
-    arrow_function: ($) =>
-      choice(
-        arrowFunction($, "ordinary", mode, asynchronous, script),
-        arrowFunction($, "async", mode, asynchronous, script),
-      ),
+    arrow_function: ($) => arrowFunction($, mode, script),
+    _async_invoke: ($) => asyncInvoke($, mode, script),
     class_expression: ($) => classDefinition($, "expression", script),
     _class_tail: ($) =>
       seq(optional($._class_heritage), field("body", $.class_body)),
@@ -923,7 +1120,7 @@ function functionAndClassRules(mode, asynchronous, script) {
       seq(
         optional("static"),
         field("name", $._method_name),
-        optional($._initializer),
+        optional(choice($._initializer, $._closed)),
         $._semicolon,
       ),
     _method_name: ($) => choice($._property_name, $._private_name),
@@ -973,18 +1170,6 @@ function methods($, name, script) {
   );
 }
 
-const coverParameterRules = Object.fromEntries(
-  Object.entries(parameterRules(true)).filter(
-    ([name]) =>
-      name !== "assignment_pattern" && name !== "shorthand_assignment_pattern",
-  ),
-);
-const asyncHeadModes = [
-  "await_reserved",
-  "generator_head",
-  "async_generator_head",
-];
-
 const contextModes = ["ordinary", "async", "generator", "async_generator"];
 
 const functionDeclarations = Object.keys(functionRules("declaration"));
@@ -1031,40 +1216,11 @@ const containsStatement = new Set([
   "switch_default",
 ]);
 function owner(mode, name, script) {
-  if (mode.endsWith("_cover") && !Object.hasOwn(coverParameterRules, name))
-    mode = mode.slice(0, -"_cover".length);
   if (containsStatement.has(name)) return mode;
   if (shared.has(name) && !(script && scriptBindings.has(name)))
     return "common";
   if (mode === "script") return "ordinary";
   return mode === "module" ? "async" : mode;
-}
-
-function local(mode, name, script) {
-  mode = owner(mode, name, script);
-  return `_${mode}__${name.startsWith("_") ? name.slice(1) : name}`;
-}
-
-function contextSymbols($, mode, definitions, script) {
-  return new Proxy(
-    {},
-    {
-      get(_, name) {
-        if (typeof name !== "string") return undefined;
-        if (name.startsWith("public_")) return $[name.slice(7)];
-        if (!Object.hasOwn(definitions, name)) {
-          const boundary = name.indexOf("__");
-          return boundary > 0
-            ? $[
-                local(name.slice(1, boundary), name.slice(boundary + 2), script)
-              ]
-            : $[name];
-        }
-        const symbol = $[local(mode, name, script)];
-        return name.startsWith("_") ? symbol : alias(symbol, $[name]);
-      },
-    },
-  );
 }
 
 function addNoInRules(rules) {
@@ -1109,17 +1265,16 @@ function addNoInRules(rules) {
 
 function createContextRules(script) {
   const contextRules = {};
+  const local = (mode, name) =>
+    `_${owner(mode, name, script)}__${name.replace(/^_/, "")}`;
   for (const mode of script
-    ? [...contextModes, ...asyncHeadModes, "script", "module"]
+    ? [...contextModes, "await_reserved", "script", "module"]
     : ["module", ...contextModes]) {
-    const head = asyncHeadModes.includes(mode);
+    const list = mode === "await_reserved";
     const async =
-      mode === "module" ||
-      mode === "async" ||
-      mode === "async_generator" ||
-      mode === "async_generator_head";
+      mode === "module" || mode === "async" || mode === "async_generator";
     const generator = mode === "generator" || mode === "async_generator";
-    const coverYield = head && mode.includes("generator");
+    const bareYield = script && generator;
     const coroutineExpressions = {};
     if (async) {
       coroutineExpressions.await_expression = ($) =>
@@ -1130,6 +1285,7 @@ function createContextRules(script) {
         prec.right(
           seq(
             "yield",
+            optional($._call_only),
             optional(
               seq(
                 $._restricted_operand,
@@ -1142,8 +1298,9 @@ function createContextRules(script) {
     }
     const rules = {
       ...expressions,
-      ...functionAndClassRules(mode, async, script),
-      ...(head ? {} : statementRules(mode, async, script)),
+      ...functionAndClassRules(mode, script),
+      ...(bareYield ? bareYieldParameterRules : {}),
+      ...(list ? {} : statementRules(mode, async, script)),
       ...(script
         ? {
             assignment_expression: ($) => assignmentExpression($, true),
@@ -1151,6 +1308,7 @@ function createContextRules(script) {
             _call_target: ($) =>
               choice(
                 alias($._invoke, $.call_expression),
+                alias($._async_invoke, $.call_expression),
                 alias(
                   $._parenthesized_call_target,
                   $.public_parenthesized_expression,
@@ -1169,12 +1327,11 @@ function createContextRules(script) {
             _strict_binding_identifier: ($) =>
               choice(
                 $._base_binding_identifier,
-                ...(!async && !head
-                  ? [
-                      alias("await", $.public_identifier),
-                      alias($._escaped_await, $.public_identifier),
-                    ]
-                  : []),
+                ...(["await_reserved", "generator"].includes(mode)
+                  ? [seq(optional($._call_only), choice(...awaitNames($)))]
+                  : async
+                    ? []
+                    : awaitNames($)),
               ),
             _identifier: ($) =>
               choice($._binding_identifier, $._eval_identifier),
@@ -1185,7 +1342,7 @@ function createContextRules(script) {
           expressions._assignment($),
           $.arrow_function,
           ...(generator ? [$.yield_expression] : []),
-          ...(coverYield ? [$._bare_yield_identifier] : []),
+          ...(bareYield ? [$._bare_yield_identifier] : []),
         ),
       _unary: ($) =>
         choice(expressions._unary($), ...(async ? [$.await_expression] : [])),
@@ -1200,88 +1357,77 @@ function createContextRules(script) {
         ),
       ...coroutineExpressions,
     };
-    if (coverYield) {
-      const coverMode = `${mode}_cover`;
-      for (const [name, build] of Object.entries(coverParameterRules))
-        contextRules[local(coverMode, name, script)] = ($) =>
-          build(contextSymbols($, coverMode, rules, script));
-    }
-    if (!head) addNoInRules(rules);
-    for (const [name, build] of Object.entries(rules)) {
-      const key = local(mode, name, script);
-      if (!Object.hasOwn(contextRules, key))
-        contextRules[key] = ($) =>
-          build(contextSymbols($, mode, rules, script));
-    }
+    if (!list) addNoInRules(rules);
+    addModeRules(contextRules, mode, rules, local);
   }
-
   return contextRules;
 }
 
-function scriptHeadConflicts($) {
-  return [...functionModes.map(([, mode]) => mode), ...asyncHeadModes].flatMap(
-    (mode) => {
-      const head = asyncHeadModes.includes(mode);
-      const rule = (name, context = mode) => $[`_${context}__${name}`];
-      const binding = rule("binding_identifier");
-      const asyncBinding = rule(
-        "binding_identifier",
-        mode.includes("generator") ? "async_generator" : "async",
-      );
-      const ordinaryBinding = rule("binding_identifier", "ordinary");
-      return [
-        ...(head && mode.includes("generator")
-          ? [
-              [
-                rule("formal_parameters", `${mode}_cover`),
-                rule("simple_parameters"),
-              ],
-              ...[
-                "array_pattern",
-                "binding_element",
-                "binding",
-                "binding_property",
-                "object_pattern",
-                "rest_property",
-              ].map((name) => [rule(name, `${mode}_cover`), rule(name)]),
-            ]
-          : []),
-        [rule("simple_parameters"), binding],
-        [rule("object_method"), ordinaryBinding],
-        [rule("method_definition"), ordinaryBinding],
-        ...[
-          "arrow_function",
-          ...(head ? [] : ["no_in_arrow_function"]),
-        ].flatMap((arrow) => [
+function scriptConflicts($) {
+  return [...contextModes, "await_reserved"].flatMap((mode) => {
+    const list = mode === "await_reserved";
+    const generator = mode.includes("generator");
+    const rule = (name, context = mode) => $[`_${context}__${name}`];
+    const binding = rule("binding_identifier");
+    const asyncBinding = rule(
+      "binding_identifier",
+      generator ? "async_generator" : "async",
+    );
+    const ordinaryBinding = rule("binding_identifier", "ordinary");
+    return [
+      ...(generator
+        ? [
+            [rule("yield_expression"), $._yield_name],
+            [rule("no_in_yield_expression"), $._yield_name],
+            [rule("assignment"), rule("bare_yield_binding")],
+            [rule("assignment"), rule("bare_yield_rest_property")],
+            [
+              rule("open_array"),
+              rule("array_pattern"),
+              rule("bare_yield_array_pattern"),
+            ],
+            [
+              rule("open_array"),
+              rule("array_pattern"),
+              rule("bare_yield_array_pattern"),
+              rule("assignment_array_pattern"),
+            ],
+          ]
+        : []),
+      [rule("simple_parameters"), binding],
+      [rule("object_method"), ordinaryBinding],
+      [rule("method_definition"), ordinaryBinding],
+      ...["arrow_function", ...(list ? [] : ["no_in_arrow_function"])].flatMap(
+        (arrow) => [
           [rule(arrow), binding],
           ...(["async", "async_generator"].includes(mode)
             ? []
             : [[rule(arrow), asyncBinding]]),
-        ]),
-        ...(head
-          ? []
-          : functionModes.map(([kind]) => [
-              rule(`${kind}_declaration`),
-              binding,
-            ])),
-        ...(mode === "ordinary"
-          ? functionModes.map(([kind, inner]) => [
-              rule(`${kind}_expression`, "common"),
-              rule("binding_identifier", inner),
-            ])
-          : []),
-      ];
-    },
-  );
+        ],
+      ),
+      ...(list
+        ? []
+        : functionModes.map(([kind]) => [
+            rule(`${kind}_declaration`),
+            binding,
+          ])),
+      ...(mode === "ordinary"
+        ? functionModes.map(([kind, inner]) => [
+            rule(`${kind}_expression`, "common"),
+            rule(
+              "binding_identifier",
+              inner === "generator" ? "async_generator" : inner,
+            ),
+          ])
+        : []),
+    ];
+  });
 }
 
 function contextConflicts($, script) {
-  const modes = [...contextModes, ...(script ? asyncHeadModes : [])];
+  const modes = [...contextModes, ...(script ? ["await_reserved"] : [])];
   return modes.flatMap((mode) => {
     const rule = (name) => $[`_${mode}__${name}`];
-    const bindingIdentifier = script
-      ? $._base_binding_identifier
-      : $._binding_identifier;
     const identifier = script ? rule("identifier") : $._identifier;
     const simple = rule("simple_parameters");
     const restProperty = script
@@ -1289,8 +1435,12 @@ function contextConflicts($, script) {
       : $._common__rest_property;
     return [
       [rule("formal_parameters"), simple],
+      ...(asyncListMode(mode, script) === mode
+        ? [[rule("open_arguments"), rule("formal_parameters"), simple]]
+        : []),
+      [identifier, rule("binding")],
       ...(script
-        ? [[identifier, rule("binding")]]
+        ? []
         : [
             [rule("object_method"), $._ordinary__binding],
             [rule("method_definition"), $._ordinary__binding],
@@ -1301,10 +1451,6 @@ function contextConflicts($, script) {
       ...(script && mode === "ordinary"
         ? [[$._reserved_name, rule("strict_binding_identifier")]]
         : []),
-      [bindingIdentifier, rule("arrow_function")],
-      ...(asyncHeadModes.includes(mode)
-        ? []
-        : [[bindingIdentifier, rule("no_in_arrow_function")]]),
       [restProperty, identifier, rule("assignable")],
       [identifier, rule("assignable")],
       [identifier, rule("assignable"), rule("binding")],
@@ -1349,7 +1495,7 @@ const modules = {
       optional(seq(field("clause", $.import_clause), "from")),
       field("source", $.string),
       optional(field("attributes", $.import_attributes)),
-      $._semicolon,
+      $._closed_semicolon,
     ),
   import_clause: ($) =>
     choice(
@@ -1385,7 +1531,7 @@ const modules = {
         seq(
           field("clause", $.named_exports),
           optional($._from_clause),
-          $._semicolon,
+          $._closed_semicolon,
         ),
         seq(
           field(
@@ -1396,7 +1542,7 @@ const modules = {
             ),
           ),
           $._from_clause,
-          $._semicolon,
+          $._closed_semicolon,
         ),
         field(
           "declaration",
@@ -1473,15 +1619,9 @@ const modules = {
   _export_name: ($) => choice($._identifier_name, $.string),
 };
 
-// The external scanner reads supplementary characters, because a UTF-16 input
-// chunk can end between the two halves of a surrogate pair.
-function basicPlane(ranges) {
-  return String.raw`[${characterClass(ranges)}&&[\u{0}-\u{ffff}]]`;
-}
-
-const word = new RustRegex(
-  `${basicPlane(identifierStart)}${basicPlane(identifierContinue)}*`,
-);
+const identifierStart = `[$_${regexIdentifierStart}]`;
+const identifierPart = `[$${regexIdentifierContinue}]`;
+const word = new RustRegex(`${identifierStart}${identifierPart}*`);
 
 function digitRules(name, base = name) {
   const first = `_${name}_run`;
@@ -1540,8 +1680,8 @@ const lexical = {
         $,
         choice(
           $._radix_integer,
-          seq($._decimal_integer, $.exponent_part),
-          seq($._decimal_fraction, optional($.exponent_part)),
+          seq($._decimal_integer, $._decimal_suffix),
+          seq(".", $._decimal_digits, optional($.exponent_part)),
         ),
       ),
     ),
@@ -1552,14 +1692,14 @@ const lexical = {
     ),
   _decimal_integer: ($) =>
     choice(alias("0", $.decimal_digits), $._nonzero_digits),
-  _decimal_fraction: ($) =>
+  _decimal_suffix: ($) =>
     choice(
+      $.exponent_part,
       seq(
-        $._decimal_integer,
         token.immediate("."),
         optional($._decimal_digits),
+        optional($.exponent_part),
       ),
-      seq(".", $._decimal_digits),
     ),
   exponent_part: ($) =>
     seq(
@@ -1635,6 +1775,20 @@ function classRange(start, end) {
   return seq(field("start", start), field("operator", "-"), field("end", end));
 }
 
+function regexpCharacters($, excluded) {
+  const range = (characters) =>
+    new RustRegex(`[${characters}&&[^${excluded}]]`);
+  return [
+    token(
+      choice(
+        range(String.raw`\x01-\u{d7ff}`),
+        range(String.raw`\u{e000}-\u{ffff}`),
+      ),
+    ),
+    $._rx_source_character,
+  ].map((character) => alias(character, $.public_source_character));
+}
+
 function bracedQuantifier($) {
   return seq(
     field("opening", alias($._quantifier_open, "{")),
@@ -1690,6 +1844,10 @@ function lookaround($, operators) {
 }
 
 function classRangesRules(unicode) {
+  const member = ($, atom) =>
+    unicode
+      ? choice($[atom], alias($[`_set_${atom}`], $[`public_${atom}`]))
+      : $[atom];
   return {
     nonempty_class_ranges: ($) =>
       choice(
@@ -1698,12 +1856,12 @@ function classRangesRules(unicode) {
       ),
     _class_range: ($) => classRange($.class_atom, $.class_atom),
     _class_tail: ($) =>
-      seq($.class_atom, optional($.nonempty_class_ranges_no_dash)),
+      seq(member($, "class_atom"), optional($.nonempty_class_ranges_no_dash)),
     nonempty_class_ranges_no_dash: ($) =>
       seq(
-        repeat($.class_atom_no_dash),
+        repeat(member($, "class_atom_no_dash")),
         choice(
-          $.class_atom,
+          member($, "class_atom"),
           seq(
             classRange($.class_atom_no_dash, $.class_atom),
             optional($.nonempty_class_ranges),
@@ -1713,27 +1871,30 @@ function classRangesRules(unicode) {
     class_atom: ($) => choice("-", $.class_atom_no_dash),
     class_atom_no_dash: ($) =>
       choice(
-        alias(
-          new RustRegex(String.raw`[\x01-\u{ffff}&&[^\r\n\u2028\u2029\\\]-]]`),
-          $.public_source_character,
-        ),
-        alias($._rx_nul, $.public_source_character),
-        alias($._rx_supplementary, $.public_source_character),
+        ...regexpCharacters($, String.raw`\r\n\u2028\u2029\\\]-`),
         $.class_escape,
         ...(!unicode ? [alias($._class_literal_backslash, "\\")] : []),
       ),
     class_escape: ($) =>
       choice(
         "\\b",
-        $.character_class_escape,
         $.character_escape,
         ...(unicode
           ? ["\\-"]
           : [
+              $.character_class_escape,
               seq(alias($._class_control_start, "\\c"), $.class_control_letter),
             ]),
       ),
-    ...(!unicode ? { class_control_letter: () => /[0-9_]/ } : {}),
+    ...(unicode
+      ? {
+          _set_class_atom: ($) =>
+            alias($._set_class_atom_no_dash, $.public_class_atom_no_dash),
+          _set_class_atom_no_dash: ($) =>
+            alias($._set_class_escape, $.public_class_escape),
+          _set_class_escape: ($) => $.character_class_escape,
+        }
+      : { class_control_letter: () => /[0-9_]/ }),
   };
 }
 
@@ -1862,12 +2023,7 @@ function definitions(mode) {
   return {
     pattern: ($) => field("body", $.disjunction),
     disjunction: ($) => alternation($.alternative),
-    alternative: ($) => (unicode ? $._alternative : repeat1($.term)),
-    ...(unicode
-      ? {
-          _alternative: ($) => choice($.term, seq($._alternative, $.term)),
-        }
-      : {}),
+    alternative: ($) => repeat1($.term),
     term: ($) =>
       choice(
         $.assertion,
@@ -1934,16 +2090,12 @@ function definitions(mode) {
     ...(!unicode ? { invalid_braced_quantifier: bracedQuantifier } : {}),
     [patternCharacterName]: ($) =>
       choice(
-        alias(
-          new RustRegex(
-            unicode
-              ? String.raw`[\x01-\u{ffff}&&[^/\r\n\u2028\u2029$()*+.?\[\]^{|}\\]]`
-              : String.raw`[\x01-\u{ffff}&&[^/\r\n\u2028\u2029$()*+.?\[^{|\\]]`,
-          ),
-          $.public_source_character,
+        ...regexpCharacters(
+          $,
+          unicode
+            ? String.raw`/\r\n\u2028\u2029$()*+.?\[\]^{|}\\`
+            : String.raw`/\r\n\u2028\u2029$()*+.?\[^{|\\`,
         ),
-        alias($._rx_nul, $.public_source_character),
-        alias($._rx_supplementary, $.public_source_character),
         ...(!unicode
           ? [alias($._literal_open_brace, $.public_source_character)]
           : []),
@@ -1980,15 +2132,9 @@ function definitions(mode) {
         choice($._identifier_start, $._rx_supplementary),
         optional($._identifier_part_text),
       ),
-    _identifier_start: () =>
-      token(choice(new RustRegex(regexIdentifierStart), "$", "_")),
+    _identifier_start: () => new RustRegex(identifierStart),
     _identifier_part_text: ($) =>
-      repeat1(
-        choice(
-          token(repeat1(choice(new RustRegex(regexIdentifierContinue), "$"))),
-          $._rx_supplementary,
-        ),
-      ),
+      repeat1(choice(new RustRegex(`${identifierPart}+`), $._rx_supplementary)),
     regular_expression_modifiers: () => /[ims]+/,
     ...regexpNumericRules,
     ...(unicode ? unicodeRegexpEscapes : ordinaryRegexpEscapes),
@@ -2056,26 +2202,11 @@ function definitions(mode) {
 
 const regexpModes = ["ordinary", "u", "v"];
 
-function localName(mode, name) {
+function regexpRuleName(mode, name) {
   if (Object.hasOwn(regexpNumericRules, name)) mode = "ordinary";
   else if (mode === "v" && Object.hasOwn(unicodeRegexpEscapes, name))
     mode = "u";
   return `_rx_${mode}_${name}`;
-}
-
-function symbols($, mode, rules) {
-  return new Proxy(
-    {},
-    {
-      get(_, name) {
-        if (typeof name !== "string") return undefined;
-        if (name.startsWith("public_")) return $[`regex_${name.slice(7)}`];
-        if (!Object.hasOwn(rules, name)) return $[name];
-        const local = $[localName(mode, name)];
-        return name.startsWith("_") ? local : alias(local, $[`regex_${name}`]);
-      },
-    },
-  );
 }
 
 function regexpConflicts($) {
@@ -2093,7 +2224,7 @@ const regexpRules = {
           alias($[`_rx_open_${mode}`], "/"),
           field(
             "pattern",
-            alias($[localName(mode, "pattern")], $.regex_pattern),
+            alias($[regexpRuleName(mode, "pattern")], $.regex_pattern),
           ),
           choice(
             alias($._rx_close, "/"),
@@ -2107,14 +2238,8 @@ const regexpRules = {
     ),
   regex_flags: () => token.immediate(/[dgimsuvy]+/),
 };
-for (const mode of regexpModes) {
-  const rules = definitions(mode);
-  for (const [name, build] of Object.entries(rules)) {
-    const key = localName(mode, name);
-    if (!Object.hasOwn(regexpRules, key))
-      regexpRules[key] = ($) => build(symbols($, mode, rules));
-  }
-}
+for (const mode of regexpModes)
+  addModeRules(regexpRules, mode, definitions(mode), regexpRuleName, "regex_");
 
 export default function defineGrammar(goal) {
   const script = goal === "script";
@@ -2125,11 +2250,11 @@ export default function defineGrammar(goal) {
       global: () => reservedWords,
       binding: () => [...reservedWords, "eval", "arguments"],
     },
-    extras: ($) => [$._whitespace, $.comment, $._end_line_break],
+    extras: ($) => [$._whitespace, $.comment],
     conflicts: ($) => [
       ...regexpConflicts($),
       ...contextConflicts($, script),
-      ...(script ? scriptHeadConflicts($) : []),
+      ...(script ? scriptConflicts($) : []),
     ],
     externals: ($) => [
       $._source_start,
@@ -2139,7 +2264,7 @@ export default function defineGrammar(goal) {
       $._escaped_reserved_identifier_start,
       $._simple_escape,
       $._optional_chain_operator,
-      $._rx_nul,
+      $._rx_source_character,
       $._rx_supplementary,
       $._single_string,
       $._double_string,
@@ -2158,15 +2283,22 @@ export default function defineGrammar(goal) {
       $._rx_close_with_flags,
       $._asi,
       $._restricted_operand,
-      $._end_line_break,
       $._expression_start,
       $._concise_start,
       $._async_declaration_start,
       $._postfix_increment,
       $._postfix_decrement,
       $._arrow,
+      $._async_arrow,
+      $._async_list_start,
+      $._async_list_end,
+      $._arrow_saved,
+      $._arrow_restored,
+      $._call_only,
       $._async_modifier,
+      $._async_list_word,
       $._do_semicolon,
+      $._closed,
       $.private_identifier,
       $._escaped_private_start,
       $._private_name_text,
@@ -2277,10 +2409,11 @@ export default function defineGrammar(goal) {
           ...reservedWords.map((word) => alias(word, $.identifier)),
         ),
       _semicolon: ($) => choice(";", $._asi),
+      _closed_semicolon: ($) => seq(optional($._closed), $._semicolon),
       [script ? "_base_binding_identifier" : "_binding_identifier"]: ($) =>
         choice(
           reserved("binding", $.identifier),
-          alias($._async_modifier, $.identifier),
+          prec(-1, alias($._async_modifier, $.identifier)),
           alias($._escaped_identifier, $.identifier),
           ...["as", "from", "get", "meta", "of", "set", "target"].map((name) =>
             alias(name, $.identifier),
@@ -2359,19 +2492,21 @@ export default function defineGrammar(goal) {
                   $,
                   seq(
                     alias($._legacy_decimal_integer, $.decimal_digits),
-                    choice(
-                      $.exponent_part,
-                      seq(
-                        token.immediate("."),
-                        optional($._decimal_digits),
-                        optional($.exponent_part),
-                      ),
-                    ),
+                    $._decimal_suffix,
                   ),
                 ),
               ),
+            _yield_name: ($) => alias("yield", $.identifier),
             _bare_yield_identifier: ($) =>
-              seq(alias("yield", $.identifier), $._non_strict),
+              prec.dynamic(
+                -1,
+                seq(
+                  $._yield_name,
+                  $._call_only,
+                  $._non_strict,
+                  $._arrow_restored,
+                ),
+              ),
             _eval_identifier: ($) => choice(...evalIdentifiers($)),
           }
         : {}),

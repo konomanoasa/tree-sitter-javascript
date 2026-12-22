@@ -497,10 +497,7 @@
       ]))
   (tagged_template
     tag: (member_expression
-      [
-        "."
-        "?."
-      ]
+      "."
       property: [
         (identifier
           !part) @function.method.call

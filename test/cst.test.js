@@ -232,7 +232,7 @@ test("UTF-16 buffer boundaries preserve the source text of each leaf", () => {
   }
 });
 
-test("UTF-16 buffer boundaries do not end a keyword inside an identifier", () => {
+test("UTF-16 buffer boundaries do not change the tree of an invalid source", () => {
   for (const parser of [createParser(js_module), createParser(js_script)]) {
     for (const source of [
       "value instanceof𝒜;",
@@ -242,6 +242,11 @@ test("UTF-16 buffer boundaries do not end a keyword inside an identifier", () =>
       "async function𝒜() {}",
       "switch (x) { case𝒜: }",
       "x = new.target𝒜;",
+      "0x𝒜",
+      "1.0𝒜;",
+      "/x/😀z;😀",
+      "f?😀.()𝒜",
+      "\ud800/x/\udc00;",
     ]) {
       const expected = snapshot(parser.parse(source).rootNode);
       for (let bufferSize = 2; bufferSize <= source.length; bufferSize++) {

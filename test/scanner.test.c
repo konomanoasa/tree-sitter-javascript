@@ -99,8 +99,11 @@ static void test_restoring_regexp_mode_preserves_lookahead_and_raw_nul(void) {
   state = scanner_create();
   assert(state);
   deserialize(state, buffer, length);
-  assert(!scan_one(state, &mock, NULL, 0, RX_NUL));
-  assert(scan_one(state, &mock, nul, COUNT(nul), RX_NUL) && mock.offset == 1);
+  assert(!scan_one(state, &mock, NULL, 0, RX_SOURCE_CHARACTER));
+  assert(
+    scan_one(state, &mock, nul, COUNT(nul), RX_SOURCE_CHARACTER) &&
+    mock.offset == 1
+  );
   assert(
     scan_one(state, &mock, close, COUNT(close), RX_CLOSE_WITH_FLAGS) &&
     mock.offset == 1
@@ -154,30 +157,35 @@ static void test_overlapping_regexp_classes_mark_only_the_opening_slash(void) {
   assert(mock.mark == 1 && state.regexp.has_inner_slash);
 }
 
-static void test_recovery_reuses_the_unterminated_class_lookahead(void) {
+static void test_an_unclosed_slash_spares_its_line_another_full_scan(void) {
   const int32_t text[] = {'/', '[', '/', '[', '/', '[', ';', '\n', 'x'};
-  const bool recovery[TOKEN_COUNT] = {[ERROR_SENTINEL] = true, [DIVIDE] = true};
-  struct MockLexer mock;
-  ScannerState state = {0};
-  assert(!scan_one(&state, &mock, text, COUNT(text), RX_OPEN_ORDINARY));
-  init_mock_lexer(&mock, text, COUNT(text));
-  assert(scan(&state, &mock.lexer, recovery));
-  assert(mock.lexer.result_symbol == DIVIDE && mock.mark == 1);
-  char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
-  for (size_t i = 2; i <= 4; i += 2) {
+  const int32_t line_break[] = {'\n'};
+  for (int recovering = 0; recovering < 2; ++recovering) {
+    const bool divides[TOKEN_COUNT] = {
+      [DIVIDE] = true,
+      [ERROR_SENTINEL] = recovering,
+    };
+    struct MockLexer mock;
+    ScannerState state = {0};
+    char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+    assert(!scan_one(&state, &mock, text, COUNT(text), RX_OPEN_ORDINARY));
+    init_mock_lexer(&mock, text, COUNT(text));
+    assert(scan(&state, &mock.lexer, divides));
+    assert(mock.lexer.result_symbol == DIVIDE && mock.mark == 1);
     unsigned length = serialize(&state, buffer);
-    deserialize(&state, buffer, length);
-    assert(
-      !scan_one(&state, &mock, text + i, COUNT(text) - i, RX_OPEN_ORDINARY)
-    );
-    assert(mock.offset == 2);
-    init_mock_lexer(&mock, text + i, COUNT(text) - i);
-    assert(scan(&state, &mock.lexer, recovery));
-    assert(
-      mock.lexer.result_symbol == DIVIDE && mock.offset == 1 && mock.mark == 1
-    );
+    assert(length == 6 && buffer[1] == 16);
+    for (size_t i = 2; i <= 4; i += 2) {
+      deserialize(&state, buffer, length);
+      assert(
+        !scan_one(&state, &mock, text + i, COUNT(text) - i, RX_OPEN_ORDINARY)
+      );
+      assert(mock.offset == 1);
+      init_mock_lexer(&mock, text + i, COUNT(text) - i);
+      assert(!scan(&state, &mock.lexer, divides) && mock.offset == 1);
+    }
+    assert(scan_one(&state, &mock, line_break, COUNT(line_break), WHITESPACE));
+    assert(serialize(&state, buffer) == 0);
   }
-  assert(serialize(&state, buffer) == 0);
 }
 
 static void test_regexp_set_characters_stop_at_raw_line_terminators(void) {
@@ -192,9 +200,10 @@ static void test_regexp_set_characters_stop_at_raw_line_terminators(void) {
 
 static void test_rejected_tokens_preserve_the_previous_line_break(void) {
   struct MockLexer mock;
-  const int32_t whitespace[] = {' ', 0x2028};
+  const int32_t line_break[] = {' ', 0x2028, 'x'};
   const int32_t broken_comment[] = {'/', '*', '\n'};
   const int32_t next[] = {'x'};
+  const bool ends[TOKEN_COUNT] = {[WHITESPACE] = true, [ASI] = true};
   char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
   void *state = scanner_create();
   assert(state);
@@ -206,7 +215,8 @@ static void test_rejected_tokens_preserve_the_previous_line_break(void) {
     BLOCK_COMMENT_START
   ));
   assert(serialize(state, buffer) == 0);
-  assert(scan_one(state, &mock, whitespace, COUNT(whitespace), WHITESPACE));
+  init_mock_lexer(&mock, line_break, COUNT(line_break));
+  assert(scan(state, &mock.lexer, ends) && mock.mark == 2);
   unsigned length = serialize(state, buffer);
   assert(length == 6 && buffer[1] == 2);
   deserialize(state, buffer, length);
@@ -230,7 +240,7 @@ static void test_a_template_escape_needs_a_character_after_the_backslash(void) {
   assert(!scan(&state, &mock.lexer, valid));
 }
 
-static void test_layout_before_new_target_reads_only_the_next_character(void) {
+static void test_layout_before_new_target_refuses_other_tokens(void) {
   const int32_t space[] =
     {' ', '/', '*', '*', '/', ' ', 't', 'a', 'r', 'g', 'e', 't'};
   const int32_t comment[] =
@@ -254,7 +264,7 @@ static void test_layout_before_new_target_reads_only_the_next_character(void) {
   assert(
     mock.lexer.result_symbol == BLOCK_COMMENT_START &&
     mock.mark == 2 &&
-    mock.offset == 4
+    mock.offset == 11
   );
   init_mock_lexer(&mock, fraction, COUNT(fraction));
   assert(!scan(&state, &mock.lexer, valid));
@@ -292,6 +302,50 @@ static void test_function_scope_checks_string_continuation(void) {
 #endif
 }
 
+static void test_only_an_uninterrupted_async_list_accepts_its_arrow(void) {
+  const int32_t open[] = {'('};
+  const int32_t close[] = {')'};
+  const int32_t arrow[] = {'=', '>'};
+  char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  ScannerState state = {0};
+  struct MockLexer mock;
+  assert(!scan_one(&state, &mock, arrow, COUNT(arrow), ASYNC_ARROW));
+  assert(scan_one(&state, &mock, open, COUNT(open), ASYNC_LIST_START));
+  assert(mock.lexer.result_symbol == ASYNC_LIST_START && mock.mark == 0);
+  assert(scan_one(&state, &mock, open, COUNT(open), ARROW_SAVED));
+  assert(mock.lexer.result_symbol == ARROW_SAVED && mock.mark == 0);
+  assert(!scan_one(&state, &mock, arrow, COUNT(arrow), ASYNC_ARROW));
+  assert(scan_one(&state, &mock, close, COUNT(close), ARROW_RESTORED));
+  assert(mock.lexer.result_symbol == ARROW_RESTORED && mock.mark == 0);
+  unsigned length = serialize(&state, buffer);
+  state = (ScannerState){0};
+  deserialize(&state, buffer, length);
+  assert(scan_one(&state, &mock, arrow, COUNT(arrow), ASYNC_ARROW));
+  assert(mock.lexer.result_symbol == ASYNC_ARROW && mock.mark == 2);
+  assert(scan_one(&state, &mock, close, COUNT(close), CALL_ONLY));
+  assert(mock.lexer.result_symbol == CALL_ONLY && mock.mark == 0);
+  assert(!scan_one(&state, &mock, arrow, COUNT(arrow), ASYNC_ARROW));
+  assert(serialize(&state, buffer) == 0);
+}
+
+#ifdef TEST_SCRIPT
+static void test_await_excludes_an_async_arrow_only_as_a_name(void) {
+  const int32_t name[] = {'a', 'w', 'a', 'i', 't', ')'};
+  const int32_t property[] = {'a', 'w', 'a', 'i', 't', ' ', ':'};
+  const bool valid[TOKEN_COUNT] = {
+    [CALL_ONLY] = true,
+    [ESCAPED_AWAIT_START] = true
+  };
+  ScannerState state = {.arrow_possible = true};
+  struct MockLexer mock;
+  init_mock_lexer(&mock, property, COUNT(property));
+  assert(!scan(&state, &mock.lexer, valid) && state.arrow_possible);
+  init_mock_lexer(&mock, name, COUNT(name));
+  assert(scan(&state, &mock.lexer, valid) && !state.arrow_possible);
+  assert(mock.lexer.result_symbol == CALL_ONLY && mock.mark == 0);
+}
+#endif
+
 static void test_hex_lookahead_marks_only_the_prefix(void) {
   const bool valid[TOKEN_COUNT] = {
     [SIMPLE_ESCAPE] = true,
@@ -322,32 +376,73 @@ static void test_recovery_keeps_private_names_intact(void) {
   assert(mock.lexer.result_symbol == PRIVATE_IDENTIFIER && mock.mark == 2);
 }
 
-static void block_comment_lookahead_preserves_the_line_break(void) {
-  ScannerState state = {0}, restored = {0};
+static void test_a_comment_keeps_a_line_break_that_separates_tokens(void) {
+  const struct {
+    int32_t text[7];
+    size_t offset;
+    bool separates;
+  } cases[] = {
+    {{'/', '*', '\n', '*', '/', 'x', 'y'}, 7, true},
+    {{'/', '*', '\n', '*', '/', ',', 'y'}, 6, false},
+    {{'/', '*', '\n', '*', '/', ' ', ','}, 7, false},
+  };
+  const bool valid[TOKEN_COUNT] = {
+    [BLOCK_COMMENT_START] = true,
+    [ASI] = true,
+    [COMMA] = true,
+  };
+  for (size_t i = 0; i < COUNT(cases); ++i) {
+    ScannerState state = {0}, restored = {0};
+    char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+    struct MockLexer mock;
+    init_mock_lexer(&mock, cases[i].text, COUNT(cases[i].text));
+    assert(scan(&state, &mock.lexer, valid));
+    assert(mock.lexer.result_symbol == BLOCK_COMMENT_START);
+    assert(mock.mark == 2 && mock.offset == cases[i].offset);
+    deserialize(&restored, buffer, serialize(&state, buffer));
+    assert(restored.after_line_break == cases[i].separates);
+  }
+}
+
+static void test_adjacent_comments_share_one_lookahead(void) {
+  const int32_t text[] =
+    {'/', '*', '*', '/', '/', '*', '*', '/', '/', '*', '*', '/', 'x', ';'};
+  const size_t offsets[] = {13, 9, 13};
+  ScannerState state = {0};
   char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
-  const bool valid[TOKEN_COUNT] = {[BLOCK_COMMENT_START] = true};
-  const int32_t text[] = {'/', '*', '\n', '*', '/', 'x'};
-  struct MockLexer mock;
-  init_mock_lexer(&mock, text, COUNT(text));
-  assert(scan(&state, &mock.lexer, valid));
-  assert(mock.mark == 2 && mock.offset == 5);
-  unsigned length = serialize(&state, buffer);
-  deserialize(&restored, buffer, length);
-  assert(restored.after_line_break);
+  for (size_t i = 0; i < COUNT(offsets); ++i) {
+    struct MockLexer mock;
+    unsigned length = serialize(&state, buffer);
+    deserialize(&state, buffer, length);
+    assert(scan_one(
+      &state,
+      &mock,
+      text + 4 * i,
+      COUNT(text) - 4 * i,
+      BLOCK_COMMENT_START
+    ));
+    assert(mock.mark == 2 && mock.offset == offsets[i] - 4 * i);
+  }
+  assert(serialize(&state, buffer) == 0);
 }
 
 int main(void) {
-  block_comment_lookahead_preserves_the_line_break();
+  test_a_comment_keeps_a_line_break_that_separates_tokens();
+  test_adjacent_comments_share_one_lookahead();
   test_recovery_keeps_private_names_intact();
   test_hex_lookahead_marks_only_the_prefix();
   test_a_template_escape_needs_a_character_after_the_backslash();
   test_fixed_unicode_digits_stop_before_the_next_escape();
+  test_only_an_uninterrupted_async_list_accepts_its_arrow();
+#ifdef TEST_SCRIPT
+  test_await_excludes_an_async_arrow_only_as_a_name();
+#endif
   test_function_scope_checks_string_continuation();
-  test_layout_before_new_target_reads_only_the_next_character();
+  test_layout_before_new_target_refuses_other_tokens();
   test_restoring_regexp_mode_preserves_lookahead_and_raw_nul();
   test_recovery_only_supplies_an_unambiguous_regexp_delimiter();
   test_overlapping_regexp_classes_mark_only_the_opening_slash();
-  test_recovery_reuses_the_unterminated_class_lookahead();
+  test_an_unclosed_slash_spares_its_line_another_full_scan();
   test_regexp_set_characters_stop_at_raw_line_terminators();
   test_rejected_tokens_preserve_the_previous_line_break();
   return 0;

@@ -560,6 +560,34 @@ x;
     expression: (identifier)))
 
 ==================
+Script HTML comments can separate new.target
+:language(js_script)
+==================
+function f() {
+  new.<!-- first
+  /**/ --> second
+  target;
+}
+
+---
+
+(script
+  (function_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (statement_block
+      (expression_statement
+        expression: (meta_property
+          (comment
+            (comment_marker)
+            (comment_text))
+          (comment
+            (comment_marker))
+          (comment
+            (comment_marker)
+            (comment_text)))))))
+
+==================
 A radix prefix cannot cross a comment to reach its first digit
 :language(js_module)
 :error

@@ -24,8 +24,12 @@ static inline bool take(TSLexer *lexer, int32_t c) {
   return true;
 }
 
+static inline bool at_eof(TSLexer *lexer) {
+  return lexer->lookahead == 0 && lexer->eof(lexer);
+}
+
 static inline bool source_character(TSLexer *lexer) {
-  return lexer->lookahead >= 0 && !lexer->eof(lexer);
+  return lexer->lookahead >= 0 && !at_eof(lexer);
 }
 
 static inline bool line_end(int32_t c) {
@@ -33,14 +37,12 @@ static inline bool line_end(int32_t c) {
 }
 
 static inline bool whitespace(int32_t c) {
-  return line_end(c) ||
-    c == ' ' ||
-    c == '\t' ||
-    c == '\v' ||
-    c == '\f' ||
-    c == 0xa0 ||
+  if (c < 0xa0) return c == ' ' || (c >= '\t' && c <= '\r');
+  return c == 0xa0 ||
     c == 0x1680 ||
     (c >= 0x2000 && c <= 0x200a) ||
+    c == 0x2028 ||
+    c == 0x2029 ||
     c == 0x202f ||
     c == 0x205f ||
     c == 0x3000 ||
@@ -130,7 +132,6 @@ static inline bool string_escape_tail(TSLexer *lexer) {
   return c == '0' || !is_ascii_digit(c);
 }
 
-// Reads past a surrogate pair, so callers mark the token end first.
 static inline uint32_t lookahead_scalar(TSLexer *lexer) {
   uint32_t c = (uint32_t)lexer->lookahead;
   return is_lead_surrogate(c) ? take_scalar(lexer) : c;
@@ -140,21 +141,31 @@ static inline bool starts_supplementary(int32_t c) {
   return c > 0xffff || is_lead_surrogate((uint32_t)c);
 }
 
+static inline bool surrogate_or_supplementary(int32_t c) {
+  return starts_supplementary(c) || is_trail_surrogate((uint32_t)c);
+}
+
 static inline bool identifier_candidate(int32_t c) {
   return c == '\\' ||
     starts_supplementary(c) ||
     identifier_kind((uint32_t)c) == 2;
 }
 
-static inline bool read_identifier(
-  TSLexer *lexer,
-  char word[16],
-  bool *external,
-  bool *has_escape
-) {
+typedef struct {
+  int32_t first;
+  char text[16];
+  bool after_line_break;
+  bool spaced;
+  bool eof;
+  bool comment;
+  bool word;
+  bool external;
+  bool has_escape;
+} Lexeme;
+
+static inline bool read_word(TSLexer *lexer, Lexeme *lexeme) {
   size_t length = 0;
   unsigned minimum = 2;
-  *external = false;
   do {
     uint32_t c = (uint32_t)lexer->lookahead;
     if (c == '\\') {
@@ -165,20 +176,18 @@ static inline bool read_identifier(
         identifier_kind(c) < minimum
       )
         return false;
-      *external = true;
-      if (has_escape) *has_escape = true;
+      lexeme->external = lexeme->has_escape = true;
     } else if (starts_supplementary((int32_t)c)) {
       c = take_scalar(lexer);
       if (identifier_kind(c) < minimum) return false;
-      *external = true;
+      lexeme->external = true;
     } else {
       if (identifier_kind(c) < minimum) break;
       advance(lexer);
     }
-    if (length < 15) word[length++] = c < 128 ? (char)c : '?';
+    if (length < 15) lexeme->text[length++] = c < 128 ? (char)c : '\1';
     minimum = 1;
-  } while (!lexer->eof(lexer));
-  word[length] = 0;
+  } while (!at_eof(lexer));
   return minimum == 1;
 }
 
@@ -190,15 +199,13 @@ listed(const char *word, const char *const *words, size_t count) {
 }
 
 static inline bool scan_private_identifier(TSLexer *lexer) {
-  char text[16] = {0};
-  bool escaped = false;
-  bool has_escape = false;
+  Lexeme name = {0};
   lexer->mark_end(lexer);
   advance(lexer);
-  if (!read_identifier(lexer, text, &escaped, &has_escape)) return false;
-  if (!has_escape) lexer->mark_end(lexer);
+  if (!read_word(lexer, &name)) return false;
+  if (!name.has_escape) lexer->mark_end(lexer);
   lexer->result_symbol =
-    has_escape ? ESCAPED_PRIVATE_START : PRIVATE_IDENTIFIER;
+    name.has_escape ? ESCAPED_PRIVATE_START : PRIVATE_IDENTIFIER;
   return true;
 }
 
@@ -286,7 +293,7 @@ static inline bool expects_class_set_token(const bool *valid) {
 }
 
 static inline bool expects_pattern(const bool *valid) {
-  return valid[RX_NUL] ||
+  return valid[RX_SOURCE_CHARACTER] ||
     valid[RX_SUPPLEMENTARY] ||
     valid[RX_CLOSE] ||
     valid[RX_CLOSE_WITH_FLAGS] ||
@@ -307,7 +314,6 @@ static inline bool expects_javascript(const bool *valid) {
     WHITESPACE,
     LINE_COMMENT_START,
     BLOCK_COMMENT_START,
-    END_LINE_BREAK,
     CALL,
     ASSIGN,
     COMMA,
@@ -475,8 +481,9 @@ static inline bool scan_class_set_character(TSLexer *lexer, const bool *valid) {
     emit(lexer, valid, CLASS_SET_RAW_CHARACTER);
 }
 
-static inline bool scan_supplementary(TSLexer *lexer, const bool *valid) {
-  return take_scalar(lexer) > 0xffff && emit(lexer, valid, RX_SUPPLEMENTARY);
+static inline bool scan_source_character(TSLexer *lexer, const bool *valid) {
+  take_scalar(lexer);
+  return emit(lexer, valid, RX_SOURCE_CHARACTER);
 }
 
 static inline bool
@@ -494,13 +501,10 @@ static inline bool
 scan_regexp(RegexpState *regexp, TSLexer *lexer, const bool *valid) {
   const int32_t c = lexer->lookahead;
   if (!source_character(lexer) || line_end(c)) return false;
+  if (valid[RX_SOURCE_CHARACTER] && (c == 0 || surrogate_or_supplementary(c)))
+    return scan_source_character(lexer, valid);
   if (valid[RX_SUPPLEMENTARY] && starts_supplementary(c))
-    return scan_supplementary(lexer, valid);
-  if (c == 0 && valid[RX_NUL]) {
-    advance(lexer);
-    lexer->result_symbol = RX_NUL;
-    return true;
-  }
+    return take_scalar(lexer) > 0xffff && emit(lexer, valid, RX_SUPPLEMENTARY);
   if (c == '/' && (valid[RX_CLOSE] || valid[RX_CLOSE_WITH_FLAGS]))
     return close_regexp(regexp, lexer, valid);
   if (regexp->mode == REGEXP_V && c != '\\' && expects_class_set_token(valid))
@@ -516,55 +520,59 @@ scan_regexp(RegexpState *regexp, TSLexer *lexer, const bool *valid) {
 
 typedef struct {
   RegexpState regexp;
-  uint32_t pending_slashes;
   bool after_line_break;
+  bool comment_covered;
+  bool slash_unclosed;
+  bool arrow_possible;
 #ifdef ECMASCRIPT_SCRIPT
   uint32_t strict_depth;
 #endif
 } ScannerState;
 
+static inline bool read_flags(TSLexer *lexer, RegexpState *regexp) {
+  static const char letters[] = "dgimsuvy";
+  unsigned flags = 0;
+  for (;;) {
+    int32_t c = lexer->lookahead;
+    if (!identifier_kind(lookahead_scalar(lexer))) return true;
+    if (c > 127) return false;
+    const char *flag = strchr(letters, c);
+    if (!flag) return false;
+    unsigned bit = 1u << (flag - letters);
+    if (flags & bit) return false;
+    flags |= bit;
+    if (c == 'u' || c == 'v') {
+      if (regexp->mode != REGEXP_ORDINARY) return false;
+      regexp->mode = c == 'u' ? REGEXP_U : REGEXP_V;
+    }
+    advance(lexer);
+  }
+}
+
 static inline bool
 scan_slash(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
-  bool recovering = valid[ERROR_SENTINEL];
-  if (recovering && (!valid[DIVIDE] || is_one_of("/*=", lexer->lookahead)))
-    return false;
-  if (scanner->pending_slashes && valid[DIVIDE] && lexer->lookahead != '=') {
-    scanner->pending_slashes--;
-    lexer->mark_end(lexer);
-    return emit(lexer, valid, DIVIDE);
-  }
-  if (
-    !recovering &&
-    !valid[RX_OPEN_ORDINARY] &&
-    !valid[RX_OPEN_U] &&
-    !valid[RX_OPEN_V]
-  )
-    return false;
+  if (is_one_of("/*", lexer->lookahead)) return false;
+  bool divides = valid[DIVIDE] && lexer->lookahead != '=';
   lexer->mark_end(lexer);
-  uint32_t inner_slashes = 0, overlapping_slashes = 0;
   RegexpState next = {.mode = REGEXP_ORDINARY};
-  bool in_class = false;
+  bool in_class = false, class_has_slash = false, classes_overlap = false;
   while (in_class || lexer->lookahead != '/') {
     int32_t c = lexer->lookahead;
-    if (lexer->eof(lexer) || line_end(c)) break;
+    if (at_eof(lexer) || line_end(c)) break;
+    if (scanner->slash_unclosed && is_one_of("[]", c)) break;
     advance(lexer);
     if (c == '\\') {
-      if (lexer->eof(lexer) || line_end(lexer->lookahead)) break;
+      if (at_eof(lexer) || line_end(lexer->lookahead)) break;
       next.has_inner_slash |= lexer->lookahead == '/';
       advance(lexer);
     } else if (in_class) {
-      if (c == '/') {
-        next.has_inner_slash = true;
-        if (recovering && is_one_of("/*=", lexer->lookahead)) return false;
-        inner_slashes++;
-      } else if (c == '[') overlapping_slashes = inner_slashes;
+      if (c == '/') next.has_inner_slash = class_has_slash = true;
+      else if (c == '[') classes_overlap = class_has_slash;
       else if (c == ']') in_class = false;
     } else if (c == '[') {
-      if (scanner->pending_slashes || (recovering && next.has_inner_slash))
-        return false;
       in_class = true;
-      inner_slashes = 0;
-      overlapping_slashes = 0;
+      class_has_slash = false;
+      classes_overlap = false;
     } else if (c == '(') {
       bool capture = lexer->lookahead != '?';
       if (!capture) {
@@ -579,42 +587,24 @@ scan_slash(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
     }
   }
   if (lexer->lookahead != '/') {
-    if (!overlapping_slashes) return false;
-    if (recovering) {
-      // Slashes before the last '[' would rescan the same unterminated pattern.
-      scanner->pending_slashes = overlapping_slashes;
+    if (scanner->slash_unclosed) return false;
+    if (divides && classes_overlap) {
+      scanner->slash_unclosed = true;
       return emit(lexer, valid, DIVIDE);
     }
-    if (!in_class) return false;
+    if (valid[ERROR_SENTINEL] || !in_class || !classes_overlap) return false;
     while (whitespace(lexer->lookahead)) advance(lexer);
-    if (!lexer->eof(lexer) && !is_one_of("]/", lexer->lookahead)) return false;
+    if (!at_eof(lexer) && !is_one_of("]/", lexer->lookahead)) return false;
     if (!emit(lexer, valid, RX_OPEN_ORDINARY)) return false;
     scanner->regexp = next;
     return true;
   }
-  if (recovering) return false;
   advance(lexer);
-  unsigned flags = 0;
-  for (;;) {
-    int32_t c = lexer->lookahead;
-    if (!identifier_kind(lookahead_scalar(lexer))) break;
-    static const char letters[] = "dgimsuvy";
-    if (c > 127) return false;
-    const char *flag = strchr(letters, c);
-    if (!flag) return false;
-    unsigned bit = 1u << (flag - letters);
-    if (flags & bit) return false;
-    flags |= bit;
-    if (c == 'u' || c == 'v') {
-      if (next.mode != REGEXP_ORDINARY) return false;
-      next.mode = c == 'u' ? REGEXP_U : REGEXP_V;
-    }
-    advance(lexer);
-  }
+  if (!read_flags(lexer, &next)) return false;
   enum Token symbol = next.mode == REGEXP_V ? RX_OPEN_V
     : next.mode == REGEXP_U                 ? RX_OPEN_U
                                             : RX_OPEN_ORDINARY;
-  if (!emit(lexer, valid, symbol)) return false;
+  if (valid[ERROR_SENTINEL] || !emit(lexer, valid, symbol)) return false;
   scanner->regexp = next;
   return true;
 }
@@ -673,31 +663,19 @@ static inline unsigned serialize(void *payload, char *buffer) {
   const ScannerState *scanner = payload;
   if (!scanner) return 0;
   const RegexpState *regexp = &scanner->regexp;
-  if (
-    regexp->mode == JAVASCRIPT &&
-    !scanner->pending_slashes &&
-    !scanner->after_line_break
-#ifdef ECMASCRIPT_SCRIPT
-    && !scanner->strict_depth
-#endif
-  )
-    return 0;
   buffer[0] = (char)regexp->mode;
   buffer[1] = (char)(regexp->has_named_capture |
     (scanner->after_line_break << 1) |
-    (regexp->has_inner_slash << 2));
-  write_u32(
-    buffer + 2,
-    regexp->mode == JAVASCRIPT ? scanner->pending_slashes
-                               : regexp->capture_count
-  );
+    (regexp->has_inner_slash << 2) |
+    (scanner->arrow_possible << 3) |
+    (scanner->slash_unclosed << 4) |
+    (scanner->comment_covered << 5));
+  write_u32(buffer + 2, regexp->capture_count);
 #ifdef ECMASCRIPT_SCRIPT
-  if (scanner->strict_depth) {
-    write_u32(buffer + 6, scanner->strict_depth);
-    return 10;
-  }
+  write_u32(buffer + 6, scanner->strict_depth);
+  if (scanner->strict_depth) return 10;
 #endif
-  return 6;
+  return buffer[0] || buffer[1] ? 6 : 0;
 }
 
 static inline void
@@ -705,44 +683,110 @@ deserialize(void *payload, const char *buffer, unsigned length) {
   ScannerState *scanner = payload;
   if (!scanner) return;
   *scanner = (ScannerState){0};
+  if (length < 6) return;
   RegexpState *regexp = &scanner->regexp;
-  if (
-    (
-      length != 6
-#ifdef ECMASCRIPT_SCRIPT
-      && length != 10
-#endif
-    ) ||
-    (unsigned char)buffer[0] > REGEXP_V
-  )
-    return;
-#ifdef ECMASCRIPT_SCRIPT
-  if (length == 10) scanner->strict_depth = read_u32(buffer + 6);
-#endif
   regexp->mode = (unsigned char)buffer[0];
   regexp->has_named_capture = (buffer[1] & 1) != 0;
   regexp->has_inner_slash = (buffer[1] & 4) != 0;
   scanner->after_line_break = (buffer[1] & 2) != 0;
-  if (regexp->mode == JAVASCRIPT)
-    scanner->pending_slashes = read_u32(buffer + 2);
-  else regexp->capture_count = read_u32(buffer + 2);
+  scanner->arrow_possible = (buffer[1] & 8) != 0;
+  scanner->slash_unclosed = (buffer[1] & 16) != 0;
+  scanner->comment_covered = (buffer[1] & 32) != 0;
+  regexp->capture_count = read_u32(buffer + 2);
+#ifdef ECMASCRIPT_SCRIPT
+  if (length == 10) scanner->strict_depth = read_u32(buffer + 6);
+#endif
+}
+
+static inline bool skip_whitespace(TSLexer *lexer, bool *newline) {
+  if (!whitespace(lexer->lookahead)) return false;
+  do {
+    *newline |= line_end(lexer->lookahead);
+    advance(lexer);
+  } while (whitespace(lexer->lookahead));
+  return true;
 }
 
 static inline void skip_to_line_end(TSLexer *lexer) {
   while (source_character(lexer) && !line_end(lexer->lookahead)) advance(lexer);
 }
 
-static inline bool
-comment_tail(TSLexer *lexer, bool *newline, bool mark_start) {
-  bool line = lexer->lookahead == '/';
+static inline bool punctuation_prefix(const char *prefix, bool whole) {
+  static const char *const special[] = {"++", "--", "=>", "?."};
+  size_t n = strlen(prefix);
+#ifdef ECMASCRIPT_SCRIPT
+  if (whole && strncmp("-->", prefix, n) == 0) return true;
+#else
+  (void)whole;
+#endif
+  for (size_t i = 0; i < LENGTH(special); i++) {
+    if (strncmp(special[i], prefix, n) == 0) return true;
+  }
+  for (size_t i = 0; i < LENGTH(punctuators); i++) {
+    if (strncmp(punctuators[i], prefix, n) == 0) return true;
+  }
+  return false;
+}
+
+static inline void read_punctuation(TSLexer *lexer, Lexeme *lexeme) {
+  int32_t first = lexeme->first;
+  char *text = lexeme->text;
+  bool whole = lexeme->after_line_break;
+  text[0] = first > 0 && first < 128 ? (char)first : '\1';
   advance(lexer);
-  if (mark_start) lexer->mark_end(lexer);
-  if (line) {
+  if (first == '/') {
+    lexeme->comment = is_one_of("/*", lexer->lookahead);
+    return;
+  }
+#ifdef ECMASCRIPT_SCRIPT
+  if (first == '<' && take(lexer, '!')) {
+    lexeme->comment = take(lexer, '-') && take(lexer, '-');
+    return;
+  }
+#endif
+  if (!whole && !is_one_of("+-=?", first)) return;
+  for (
+    size_t i = 1; i < 4 && lexer->lookahead > 0 && lexer->lookahead < 128; i++
+  ) {
+    text[i] = (char)lexer->lookahead;
+    if (!punctuation_prefix(text, whole)) {
+      text[i] = '\0';
+      break;
+    }
+    advance(lexer);
+  }
+  if (strcmp(text, ".") == 0 && is_ascii_digit(lexer->lookahead)) text[1] = '0';
+  if (strcmp(text, "?.") == 0 && is_ascii_digit(lexer->lookahead))
+    text[1] = '\0';
+  lexeme->comment = strcmp(text, "-->") == 0;
+}
+
+static inline Lexeme read_lexeme(TSLexer *lexer, bool after_line_break) {
+  Lexeme lexeme = {
+    .first = lexer->lookahead,
+    .after_line_break = after_line_break,
+    .eof = at_eof(lexer),
+  };
+  if (identifier_candidate(lexeme.first))
+    lexeme.word = read_word(lexer, &lexeme);
+  else if (!lexeme.eof) read_punctuation(lexer, &lexeme);
+  return lexeme;
+}
+
+static inline enum Token comment_marker(TSLexer *lexer, const Lexeme *start) {
+  if (start->first != '/' || take(lexer, '/')) return LINE_COMMENT_START;
+  advance(lexer);
+  return BLOCK_COMMENT_START;
+}
+
+static inline bool
+skip_comment(TSLexer *lexer, enum Token marker, bool *newline) {
+  if (marker == LINE_COMMENT_START) {
     skip_to_line_end(lexer);
     return true;
   }
   bool star = false;
-  while (!lexer->eof(lexer)) {
+  while (!at_eof(lexer)) {
     int32_t c = lexer->lookahead;
     advance(lexer);
     if (star && c == '/') return true;
@@ -752,39 +796,39 @@ comment_tail(TSLexer *lexer, bool *newline, bool mark_start) {
   return false;
 }
 
-enum { NEXT_EOF = -1, NEXT_OPERATOR = -2, NEXT_UPDATE = -3 };
-
-static inline int32_t next_significant(TSLexer *lexer, bool *newline) {
-  for (;;) {
-    while (whitespace(lexer->lookahead)) {
-      *newline |= line_end(lexer->lookahead);
-      advance(lexer);
-    }
-    if (lexer->eof(lexer)) return NEXT_EOF;
-    int32_t c = lexer->lookahead;
-    if (take(lexer, '/')) {
-      if (lexer->lookahead != '/' && lexer->lookahead != '*')
-        return NEXT_OPERATOR;
-      if (!comment_tail(lexer, newline, false)) return NEXT_EOF;
-#ifdef ECMASCRIPT_SCRIPT
-    } else if (take(lexer, '<')) {
-      if (!take(lexer, '!') || !take(lexer, '-') || !take(lexer, '-'))
-        return NEXT_OPERATOR;
-      skip_to_line_end(lexer);
-    } else if (take(lexer, '-')) {
-      if (!take(lexer, '-')) return NEXT_OPERATOR;
-      if (!*newline || !take(lexer, '>')) return NEXT_UPDATE;
-      skip_to_line_end(lexer);
-#endif
-    } else return c;
-  }
+static inline Lexeme
+read_past_whitespace(TSLexer *lexer, bool after_line_break) {
+  bool spaced = skip_whitespace(lexer, &after_line_break);
+  Lexeme next = read_lexeme(lexer, after_line_break);
+  next.spaced = spaced;
+  return next;
 }
 
-static inline bool skip_layout(TSLexer *lexer, bool same_line) {
-  bool newline = false;
-  int32_t next = next_significant(lexer, &newline);
-  return (!same_line || !newline) &&
-    (next == NEXT_EOF || next == lexer->lookahead);
+static inline Lexeme read_past_comment(TSLexer *lexer, const Lexeme *start) {
+  bool newline = start->after_line_break;
+  return skip_comment(lexer, comment_marker(lexer, start), &newline)
+    ? read_past_whitespace(lexer, newline)
+    : (Lexeme){.eof = true};
+}
+
+static inline Lexeme next_lexeme(TSLexer *lexer, bool after_line_break) {
+  Lexeme next = read_past_whitespace(lexer, after_line_break);
+  while (next.comment) next = read_past_comment(lexer, &next);
+  return next;
+}
+
+static inline bool next_is_one_of(TSLexer *lexer, const char *characters) {
+  return is_one_of(characters, next_lexeme(lexer, false).first);
+}
+
+static inline bool is_keyword(const Lexeme *lexeme, const char *keyword) {
+  return lexeme->word && !lexeme->external && !strcmp(lexeme->text, keyword);
+}
+
+static inline bool
+next_is_keyword(TSLexer *lexer, const char *keyword, bool same_line) {
+  const Lexeme next = next_lexeme(lexer, false);
+  return is_keyword(&next, keyword) && !(same_line && next.after_line_break);
 }
 
 #ifdef ECMASCRIPT_SCRIPT
@@ -793,78 +837,37 @@ static inline bool strict_word(const char *text) {
 }
 
 static inline bool follows_let_declaration(TSLexer *lexer, bool item) {
-  bool newline = false;
-  int32_t next = next_significant(lexer, &newline);
-  if (next == '[') return true;
+  const Lexeme next = next_lexeme(lexer, false);
+  if (next.first == '[') return true;
   if (!item) return false;
-  if (next == '{') return true;
-  if (!identifier_candidate(next)) return false;
-  char word[16];
-  bool escaped;
-  return read_identifier(lexer, word, &escaped, NULL) &&
-    (!reserved_word(word) ||
-      strict_word(word) ||
-      !strcmp(word, "await") ||
-      !strcmp(word, "yield"));
+  return next.first == '{' ||
+    (next.word &&
+      (!reserved_word(next.text) ||
+        strict_word(next.text) ||
+        !strcmp(next.text, "await") ||
+        !strcmp(next.text, "yield")));
 }
 #endif
 
-static inline bool expression_word(const char *word) {
-  static const char *const starters[] = {
-    "await",
-    "yield",
-    "delete",
-    "void",
-    "typeof",
-    "new",
-    "this",
-    "super",
-    "true",
-    "false",
-    "null",
-    "import",
-  };
-  return listed(word, starters, LENGTH(starters)) || !reserved_word(word);
-}
-
-static inline bool
-next_word(TSLexer *lexer, const char *expected, bool same_line) {
-  if (!skip_layout(lexer, same_line)) return false;
-  for (; *expected; expected++) {
-    if (lexer->lookahead != *expected) return false;
-    advance(lexer);
-  }
-  return lexer->lookahead != '\\' && !identifier_kind(lookahead_scalar(lexer));
-}
-
-static inline bool continuation(
-  const bool *valid,
-  const char *token,
-  int32_t first,
-  bool word,
-  bool escaped
-) {
+static inline bool continues(const Lexeme *next, const bool *valid) {
+  int32_t first = next->first;
   if (
     valid[PRIVATE_IDENTIFIER] &&
-    (word ||
+    (next->word ||
       is_ascii_digit(first) ||
-      first == '#' ||
-      first == '\'' ||
-      first == '"' ||
-      !strcmp(token, ".0"))
+      is_one_of("#'\"", first) ||
+      !strcmp(next->text, ".0"))
   )
     return true;
-  if (word) {
-    if (escaped) return false;
-    if (!strcmp(token, "with")) return valid[WITH];
-    if (!strcmp(token, "from")) return valid[FROM];
-    return (!strcmp(token, "in") || !strcmp(token, "instanceof")) &&
-      valid[INSTANCEOF];
-  }
+  if (next->external) return false;
   static const struct {
     const char *text;
     enum Token symbol;
   } contextual[] = {
+    {"with", WITH},
+    {"from", FROM},
+    {"in", INSTANCEOF},
+    {"instanceof", INSTANCEOF},
     {"(", CALL},
     {"[", BRACKET},
     {"{", BRACE},
@@ -878,65 +881,14 @@ static inline bool continuation(
     {"=", ASSIGN},
   };
   for (size_t i = 0; i < LENGTH(contextual); i++) {
-    if (strcmp(token, contextual[i].text) == 0)
+    if (strcmp(next->text, contextual[i].text) == 0)
       return valid[contextual[i].symbol];
   }
-  return listed(token, punctuators, LENGTH(punctuators));
+  return !next->word && listed(next->text, punctuators, LENGTH(punctuators));
 }
 
-static inline bool punctuation_prefix(const char *prefix, bool line_start) {
-  static const char *const special[] = {"++", "--", "=>", "?."};
-  size_t n = strlen(prefix);
-#ifdef ECMASCRIPT_SCRIPT
-  if (line_start && strncmp("-->", prefix, n) == 0) return true;
-#else
-  (void)line_start;
-#endif
-  for (size_t i = 0; i < LENGTH(special); i++) {
-    if (strncmp(special[i], prefix, n) == 0) return true;
-  }
-  for (size_t i = 0; i < LENGTH(punctuators); i++) {
-    if (strncmp(punctuators[i], prefix, n) == 0) return true;
-  }
-  return false;
-}
-
-static inline void read_punctuation(
-  TSLexer *lexer,
-  char text[16],
-  bool check_continuation,
-  bool line_start
-) {
-  int32_t first = lexer->lookahead;
-  text[0] = first > 0 && first < 128 ? (char)first : '\1';
-  advance(lexer);
-#ifdef ECMASCRIPT_SCRIPT
-  if (first == '<' && take(lexer, '!')) {
-    if (take(lexer, '-') && take(lexer, '-'))
-      memcpy(text, "<!--", sizeof "<!--");
-    return;
-  }
-#endif
-  if (!check_continuation && !is_one_of("+-=?", first)) return;
-  for (
-    size_t i = 1; i < 4 && lexer->lookahead > 0 && lexer->lookahead < 128; i++
-  ) {
-    text[i] = (char)lexer->lookahead;
-    if (!punctuation_prefix(text, line_start)) {
-      text[i] = '\0';
-      break;
-    }
-    advance(lexer);
-  }
-  if (strcmp(text, ".") == 0 && is_ascii_digit(lexer->lookahead)) text[1] = '0';
-  if (strcmp(text, "?.") == 0 && is_ascii_digit(lexer->lookahead))
-    text[1] = '\0';
-}
-
-static inline bool continues_string(TSLexer *lexer, int32_t next) {
-  if (next == NEXT_OPERATOR) return true;
-  if (next < 0 || next == '\'' || next == '"') return false;
-  static const bool valid[TOKEN_COUNT] = {
+static inline bool continues_operand(const Lexeme *next) {
+  static const bool operand[TOKEN_COUNT] = {
     [CALL] = true,
     [BRACKET] = true,
     [COMMA] = true,
@@ -948,54 +900,38 @@ static inline bool continues_string(TSLexer *lexer, int32_t next) {
     [OPTIONAL_CHAIN_OPERATOR] = true,
     [INSTANCEOF] = true,
   };
-  char text[16] = {0};
-  bool escaped = false;
-  bool word = identifier_candidate(next);
-  if (word) {
-    if (!read_identifier(lexer, text, &escaped, NULL)) return false;
-  } else {
-    read_punctuation(lexer, text, true, false);
-  }
-  return continuation(valid, text, next, word, escaped);
+  return continues(next, operand);
 }
 
 static inline bool strict_directive(TSLexer *lexer, bool line_start) {
-  bool newline = line_start;
-  int32_t next = next_significant(lexer, &newline);
-  while (next == '\'' || next == '"') {
-    const int32_t quote = next;
+  Lexeme next = next_lexeme(lexer, line_start);
+  while (next.first == '\'' || next.first == '"') {
     const char *expected = "use strict";
     bool matches = true;
-    advance(lexer);
-    while (lexer->lookahead != quote) {
+    while (lexer->lookahead != next.first) {
       int32_t c = lexer->lookahead;
-      if (lexer->eof(lexer) || c == '\n' || c == '\r') return false;
+      if (at_eof(lexer) || c == '\n' || c == '\r') return false;
       advance(lexer);
       if (matches && *expected && c == *expected) expected++;
       else matches = false;
       if (c == '\\') {
-        if (lexer->eof(lexer)) return false;
+        if (at_eof(lexer)) return false;
         if (take(lexer, '\r')) take(lexer, '\n');
         else advance(lexer);
       }
     }
     advance(lexer);
-    newline = false;
-    next = next_significant(lexer, &newline);
-    if (next == ';') {
-      if (matches && !*expected) return true;
-      advance(lexer);
-      newline = false;
-      next = next_significant(lexer, &newline);
-    } else {
-      if (
-        next != '}' &&
-        next != NEXT_EOF &&
-        (!newline || continues_string(lexer, next))
-      )
-        return false;
-      if (matches && !*expected) return true;
-    }
+    next = next_lexeme(lexer, false);
+    bool semicolon = next.first == ';';
+    if (
+      !semicolon &&
+      next.first != '}' &&
+      !next.eof &&
+      (!next.after_line_break || continues_operand(&next))
+    )
+      return false;
+    if (matches && !*expected) return true;
+    if (semicolon) next = next_lexeme(lexer, false);
   }
   return false;
 }
@@ -1019,14 +955,353 @@ static inline bool numeric_marker(TSLexer *lexer, enum Token token) {
   return true;
 }
 
-// Check `new .target` vs `new .5` one character at a time to stay linear.
+static inline bool may_start_layout(int32_t c) {
+  return whitespace(c) ||
+#ifdef ECMASCRIPT_SCRIPT
+    c == '<' ||
+    c == '-' ||
+#endif
+    c == '/';
+}
+
 static inline bool allows_layout(TSLexer *lexer, const bool *valid) {
   int32_t c = lexer->lookahead;
-  return !valid[DECIMAL_RUN] || c == 't' || c == '/' || whitespace(c);
+  return !valid[DECIMAL_RUN] || c == 't' || may_start_layout(c);
+}
+
+static inline bool
+mark_async_list(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
+  bool opens = lexer->lookahead == '(';
+  bool after_yield = valid[CALL_ONLY];
+#ifdef ECMASCRIPT_SCRIPT
+  after_yield &= !valid[ESCAPED_AWAIT_START];
+#endif
+  enum Token mark;
+  if (valid[ASYNC_LIST_END]) mark = ASYNC_LIST_END;
+  else if (valid[ARROW_RESTORED]) mark = ARROW_RESTORED;
+  else if (!scanner->arrow_possible) {
+    if (!valid[ASYNC_LIST_START] || !opens) return false;
+    mark = ASYNC_LIST_START;
+  } else if (after_yield) mark = CALL_ONLY;
+  else if (valid[ARROW_SAVED] && opens) mark = ARROW_SAVED;
+  else return false;
+  lexer->mark_end(lexer);
+  lexer->result_symbol = mark;
+  if (mark == ASYNC_LIST_END && scanner->arrow_possible)
+    next_lexeme(lexer, false);
+  scanner->arrow_possible = mark == ASYNC_LIST_START || mark == ARROW_RESTORED;
+  return true;
+}
+
+static inline bool restricted_operand(const Lexeme *next, const bool *valid) {
+  return valid[RESTRICTED_OPERAND] &&
+    ((next->word &&
+       strcmp(next->text, "in") &&
+       strcmp(next->text, "instanceof")) ||
+      is_ascii_digit(next->first) ||
+      is_one_of("([{#!~*/+-'\"`.", next->first));
+}
+
+static inline bool separated(const Lexeme *next, const bool *valid) {
+  return next->after_line_break &&
+    ((valid[ASI] && next->first != ';' && !continues(next, valid)) ||
+      restricted_operand(next, valid) ||
+      !strcmp(next->text, "=>") ||
+      (valid[POSTFIX_INCREMENT] && !strcmp(next->text, "++")) ||
+      (valid[POSTFIX_DECREMENT] && !strcmp(next->text, "--")));
+}
+
+static inline void settle_line_break(
+  ScannerState *scanner,
+  TSLexer *lexer,
+  const bool *valid,
+  bool after_comment
+) {
+  bool covered = scanner->comment_covered;
+  Lexeme next = read_past_whitespace(lexer, scanner->after_line_break);
+  if (!next.comment) scanner->after_line_break &= separated(&next, valid);
+  scanner->comment_covered = after_comment && next.comment && !next.spaced;
+  if (covered || !scanner->comment_covered) return;
+  while (next.comment && !next.spaced) next = read_past_comment(lexer, &next);
+}
+
+static inline bool scan_whitespace(
+  ScannerState *scanner,
+  TSLexer *lexer,
+  const bool *valid,
+  bool newline
+) {
+  lexer->mark_end(lexer);
+  if (!allows_layout(lexer, valid)) return false;
+  if (newline) {
+    scanner->after_line_break = true;
+    scanner->slash_unclosed = false;
+  }
+  if (scanner->after_line_break)
+    settle_line_break(scanner, lexer, valid, false);
+  return emit(lexer, valid, WHITESPACE);
+}
+
+static inline bool scan_comment_marker(
+  ScannerState *scanner,
+  TSLexer *lexer,
+  const bool *valid,
+  const Lexeme *start
+) {
+  enum Token marker = comment_marker(lexer, start);
+  lexer->mark_end(lexer);
+  if (
+    !skip_comment(lexer, marker, &scanner->after_line_break) ||
+    !allows_layout(lexer, valid)
+  )
+    return false;
+  settle_line_break(scanner, lexer, valid, true);
+  return emit(lexer, valid, marker);
+}
+
+static inline bool
+enter_function(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
+  lexer->mark_end(lexer);
+  bool directive = strict_directive(lexer, false);
+#ifdef ECMASCRIPT_SCRIPT
+  if (directive || scanner->strict_depth) scanner->strict_depth++;
+#else
+  (void)scanner;
+#endif
+  return emit(lexer, valid, directive ? DIRECTIVE_SCOPE : FUNCTION_SCOPE);
+}
+
+#ifdef ECMASCRIPT_SCRIPT
+static inline bool scan_legacy_integer(TSLexer *lexer, const bool *valid) {
+  advance(lexer);
+  if (!is_ascii_digit(lexer->lookahead)) return false;
+  bool octal = true;
+  do {
+    octal &= is_octal_digit(lexer->lookahead);
+    advance(lexer);
+  } while (is_ascii_digit(lexer->lookahead));
+  lexer->mark_end(lexer);
+  return emit(
+    lexer,
+    valid,
+    octal ? LEGACY_OCTAL_INTEGER : LEGACY_DECIMAL_INTEGER
+  );
+}
+#endif
+
+static inline bool starts_expression(
+  const ScannerState *scanner,
+  TSLexer *lexer,
+  const bool *valid,
+  const Lexeme *next
+) {
+  static const char *const starters[] = {
+    "await",
+    "yield",
+    "delete",
+    "void",
+    "typeof",
+    "new",
+    "this",
+    "super",
+    "true",
+    "false",
+    "null",
+  };
+  if (!next->word)
+    return is_ascii_digit(next->first) ||
+      is_one_of("([#!~+-'\"/`.", next->first);
+#ifdef ECMASCRIPT_SCRIPT
+  if (!scanner->strict_depth && strict_word(next->text))
+    return !is_keyword(next, "let") ||
+      !follows_let_declaration(lexer, valid[LET]);
+#else
+  (void)scanner;
+  (void)valid;
+#endif
+  if (!strcmp(next->text, "import")) return next_is_one_of(lexer, "(.");
+  return listed(next->text, starters, LENGTH(starters)) ||
+    !reserved_word(next->text);
+}
+
+static inline enum Token leading_mark(
+  const ScannerState *scanner,
+  TSLexer *lexer,
+  const bool *valid,
+  const Lexeme *next
+) {
+  bool async = is_keyword(next, "async");
+  if (valid[FOR_OF_START] || valid[FOR_ASYNC_OF_START]) {
+    if (async && next_is_keyword(lexer, "of", false)) return FOR_ASYNC_OF_START;
+#ifdef ECMASCRIPT_SCRIPT
+    if (is_keyword(next, "let") && !follows_let_declaration(lexer, true))
+      return FOR_LET_START;
+#endif
+    return FOR_OF_START;
+  }
+  if (async && (valid[ASYNC_DECLARATION_START] || valid[EXPRESSION_START]))
+    return next_is_keyword(lexer, "function", true) ? ASYNC_DECLARATION_START
+                                                    : EXPRESSION_START;
+#ifdef ECMASCRIPT_SCRIPT
+  if (
+    valid[ANNEX_FUNCTION_START] &&
+    !scanner->strict_depth &&
+    is_keyword(next, "function")
+  )
+    return ANNEX_FUNCTION_START;
+#else
+  if (valid[DEFAULT_EXPRESSION_START] || valid[DEFAULT_DECLARATION_START])
+    return is_keyword(next, "function") ||
+        is_keyword(next, "class") ||
+        (async && next_is_keyword(lexer, "function", true))
+      ? DEFAULT_DECLARATION_START
+      : DEFAULT_EXPRESSION_START;
+#endif
+  if (valid[EXPRESSION_START] && starts_expression(scanner, lexer, valid, next))
+    return EXPRESSION_START;
+#ifdef ECMASCRIPT_SCRIPT
+  if (
+    scanner->arrow_possible &&
+    valid[CALL_ONLY] &&
+    next->word &&
+    !strcmp(next->text, "await") &&
+    (valid[CALL] || !next_is_one_of(lexer, ":("))
+  )
+    return CALL_ONLY;
+#endif
+  return ERROR_SENTINEL;
+}
+
+static inline bool scan_async(TSLexer *lexer, const bool *valid) {
+  lexer->mark_end(lexer);
+  const Lexeme next = next_lexeme(lexer, false);
+  if (next.after_line_break) return false;
+  return (next.first == '(' && emit(lexer, valid, ASYNC_LIST_WORD)) ||
+    emit(lexer, valid, ASYNC_MODIFIER);
+}
+
+static inline bool scan_word(
+  const ScannerState *scanner,
+  TSLexer *lexer,
+  const bool *valid,
+  const Lexeme *word
+) {
+  const char *text = word->text;
+  bool escaped = word->has_escape;
+  if (!escaped) lexer->mark_end(lexer);
+  if (!escaped && word->external) {
+    lexer->result_symbol = UNICODE_IDENTIFIER;
+    return true;
+  }
+  bool strict_name = !strcmp(text, "eval") || !strcmp(text, "arguments");
+#ifdef ECMASCRIPT_SCRIPT
+  if (!scanner->strict_depth) {
+    if (is_keyword(word, "with") && emit(lexer, valid, WITH_STATEMENT_KEYWORD))
+      return true;
+    if (
+      !strcmp(text, "yield") &&
+      emit(lexer, valid, escaped ? SLOPPY_YIELD_START : SLOPPY_YIELD_WORD)
+    )
+      return true;
+    enum Token binding = escaped ? SLOPPY_BINDING_START : SLOPPY_BINDING_WORD;
+    if (valid[binding] && (strict_name || strict_word(text))) {
+      if (
+        valid[LET] &&
+        is_keyword(word, "let") &&
+        follows_let_declaration(lexer, true)
+      )
+        return false;
+      return emit(lexer, valid, binding);
+    }
+  }
+  if (
+    escaped && !strcmp(text, "await") && emit(lexer, valid, ESCAPED_AWAIT_START)
+  )
+    return true;
+#else
+  (void)scanner;
+#endif
+  if (!escaped) return false;
+  if (reserved_word(text))
+    return emit(lexer, valid, ESCAPED_RESERVED_IDENTIFIER_START);
+  return emit(
+    lexer,
+    valid,
+    strict_name ? ESCAPED_STRICT_NAME_START : ESCAPED_IDENTIFIER_START
+  );
+}
+
+static inline bool scan_punctuator(
+  ScannerState *scanner,
+  TSLexer *lexer,
+  const bool *valid,
+  const Lexeme *punctuator
+) {
+  const char *text = punctuator->text;
+  int32_t first = punctuator->first;
+  lexer->mark_end(lexer);
+#ifdef ECMASCRIPT_SCRIPT
+  if (
+    !strcmp(text, "=") &&
+    !scanner->strict_depth &&
+    emit(lexer, valid, ANNEX_INITIALIZER)
+  )
+    return true;
+  if (first == '}' && valid[SCOPE_END]) {
+    if (scanner->strict_depth) scanner->strict_depth--;
+    return emit(lexer, valid, SCOPE_END);
+  }
+#endif
+  if (!strcmp(text, "?.")) return emit(lexer, valid, OPTIONAL_CHAIN_OPERATOR);
+  if (!strcmp(text, "=>"))
+    return emit(lexer, valid, ARROW) ||
+      (scanner->arrow_possible && emit(lexer, valid, ASYNC_ARROW));
+  if (!strcmp(text, "++")) return emit(lexer, valid, POSTFIX_INCREMENT);
+  if (!strcmp(text, "--")) return emit(lexer, valid, POSTFIX_DECREMENT);
+  if (!strcmp(text, "+")) return emit(lexer, valid, PLUS);
+  if (!strcmp(text, "-")) return emit(lexer, valid, MINUS);
+  if (is_one_of(")]}", first)) next_lexeme(lexer, false);
+  return false;
+}
+
+static inline bool scan_token(
+  ScannerState *scanner,
+  TSLexer *lexer,
+  const bool *valid,
+  const Lexeme *next
+) {
+  int32_t first = next->first;
+  bool ends = separated(next, valid);
+  if (
+    ends &&
+    continues_operand(next) &&
+    !valid[CLOSED] &&
+    !valid[RESTRICTED_OPERAND]
+  )
+    return false;
+  if (first != ';' && emit(lexer, valid, DO_SEMICOLON)) return true;
+  if ((ends || first == '}' || next->eof) && emit(lexer, valid, ASI))
+    return true;
+  if (ends) return false;
+  if (restricted_operand(next, valid))
+    return emit(lexer, valid, RESTRICTED_OPERAND);
+  if (first != '{' && !next->eof && emit(lexer, valid, CONCISE_START))
+    return true;
+  enum Token mark = leading_mark(scanner, lexer, valid, next);
+  if (mark != ERROR_SENTINEL) {
+    if (mark == CALL_ONLY) scanner->arrow_possible = false;
+    return emit(lexer, valid, mark);
+  }
+  if (valid[ASYNC_MODIFIER] && is_keyword(next, "async"))
+    return scan_async(lexer, valid);
+  if (first == '/') return scan_slash(scanner, lexer, valid);
+  return next->word ? scan_word(scanner, lexer, valid, next)
+                    : scan_punctuator(scanner, lexer, valid, next);
 }
 
 static inline bool
 scan_boundary(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
+  int32_t first = lexer->lookahead;
   if (valid[SOURCE_START]) {
     lexer->mark_end(lexer);
     lexer->result_symbol = SOURCE_START;
@@ -1038,6 +1313,7 @@ scan_boundary(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
 #endif
     }
 #ifdef ECMASCRIPT_SCRIPT
+    scanner->after_line_break = may_start_layout(first);
     scanner->strict_depth = strict_directive(lexer, true) ? 1 : 0;
 #endif
     return true;
@@ -1053,20 +1329,12 @@ scan_boundary(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
     return emit(lexer, valid, CLASS_SCOPE);
   }
 #endif
-  if (valid[FUNCTION_SCOPE] || valid[DIRECTIVE_SCOPE]) {
-    lexer->mark_end(lexer);
-    bool directive = strict_directive(lexer, false);
-    if (!emit(lexer, valid, directive ? DIRECTIVE_SCOPE : FUNCTION_SCOPE))
-      return false;
-#ifdef ECMASCRIPT_SCRIPT
-    if (directive || scanner->strict_depth) scanner->strict_depth++;
-#endif
-    return true;
-  }
+  if (mark_async_list(scanner, lexer, valid)) return true;
+  if (valid[FUNCTION_SCOPE] || valid[DIRECTIVE_SCOPE])
+    return enter_function(scanner, lexer, valid);
   if (valid[HEX_RUN]) return scan_digit_run(lexer, HEX_RUN, 16);
   if (valid[OCTAL_RUN]) return scan_digit_run(lexer, OCTAL_RUN, 8);
   if (valid[BINARY_RUN]) return scan_digit_run(lexer, BINARY_RUN, 2);
-  int32_t first = lexer->lookahead;
   if (valid[DECIMAL_RUN] && is_ascii_digit(first))
     return scan_digit_run(lexer, DECIMAL_RUN, 10);
 #ifdef ECMASCRIPT_SCRIPT
@@ -1074,21 +1342,8 @@ scan_boundary(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
     !scanner->strict_depth &&
     first == '0' &&
     (valid[LEGACY_OCTAL_INTEGER] || valid[LEGACY_DECIMAL_INTEGER])
-  ) {
-    advance(lexer);
-    if (!is_ascii_digit(lexer->lookahead)) return false;
-    bool octal = true;
-    do {
-      octal &= is_octal_digit(lexer->lookahead);
-      advance(lexer);
-    } while (is_ascii_digit(lexer->lookahead));
-    lexer->mark_end(lexer);
-    return emit(
-      lexer,
-      valid,
-      octal ? LEGACY_OCTAL_INTEGER : LEGACY_DECIMAL_INTEGER
-    );
-  }
+  )
+    return scan_legacy_integer(lexer, valid);
 #endif
   if (valid[NUMERIC_SEPARATOR] && first == '_')
     return numeric_marker(lexer, NUMERIC_SEPARATOR);
@@ -1105,218 +1360,22 @@ scan_boundary(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
       identifier_kind(lookahead_scalar(lexer)) != 2 &&
       !is_ascii_digit(first);
   }
-  bool eof = lexer->eof(lexer);
-  if (whitespace(first)) {
-    do {
-      scanner->after_line_break |= line_end(lexer->lookahead);
-      advance(lexer);
-    } while (whitespace(lexer->lookahead));
-    lexer->mark_end(lexer);
-    return allows_layout(lexer, valid) && emit(lexer, valid, WHITESPACE);
-  }
+  bool newline = false;
+  if (skip_whitespace(lexer, &newline))
+    return scan_whitespace(scanner, lexer, valid, newline);
   lexer->mark_end(lexer);
-  char text[16] = {0};
-  bool escaped = false;
-  bool has_escape = false;
-  bool word = identifier_candidate(first);
-  if (first == '/') {
-    advance(lexer);
-    if (lexer->lookahead == '/' || lexer->lookahead == '*') {
-      enum Token start =
-        lexer->lookahead == '/' ? LINE_COMMENT_START : BLOCK_COMMENT_START;
-      if (
-        !valid[start] || !comment_tail(lexer, &scanner->after_line_break, true)
-      )
-        return false;
-      return allows_layout(lexer, valid) && emit(lexer, valid, start);
-    }
-    text[0] = '/';
-  } else if (word) {
-    if (!read_identifier(lexer, text, &escaped, &has_escape)) return false;
-  } else if (!eof) {
-    if (first == '#' && valid[PRIVATE_IDENTIFIER])
-      return scan_private_identifier(lexer);
-    read_punctuation(
-      lexer,
-      text,
-      scanner->after_line_break && valid[ASI],
-      scanner->after_line_break
-    );
-#ifdef ECMASCRIPT_SCRIPT
-    if (!strcmp(text, "<!--") || !strcmp(text, "-->")) {
-      lexer->mark_end(lexer);
-      return emit(lexer, valid, LINE_COMMENT_START);
-    }
-#endif
-  }
-
-  bool newline = scanner->after_line_break;
-  bool postfix = strcmp(text, "++") == 0 || strcmp(text, "--") == 0;
-  bool arrow = strcmp(text, "=>") == 0;
-  if (first != ';' && emit(lexer, valid, DO_SEMICOLON)) return true;
-  if (
-    valid[ASI] &&
-    first != ';' &&
-    (first == '}' ||
-      eof ||
-      (newline && !continuation(valid, text, first, word, escaped)))
-  ) {
-    lexer->result_symbol = ASI;
-    return true;
-  }
-  bool restricted_operand = valid[RESTRICTED_OPERAND] &&
-    !eof &&
-    ((word && strcmp(text, "in") && strcmp(text, "instanceof")) ||
-      is_ascii_digit(first) ||
-      is_one_of("([{#!~*/+-'\"`.", first));
-  if (newline) {
-    if (
-      restricted_operand ||
-      arrow ||
-      (postfix && (valid[POSTFIX_INCREMENT] || valid[POSTFIX_DECREMENT]))
-    )
-      return false;
-    if (emit(lexer, valid, END_LINE_BREAK)) return true;
-  } else if (restricted_operand) {
-    return emit(lexer, valid, RESTRICTED_OPERAND);
-  }
-  if (first != '{' && !eof && emit(lexer, valid, CONCISE_START)) return true;
-
-  bool async = word && !escaped && strcmp(text, "async") == 0;
-#ifdef ECMASCRIPT_SCRIPT
-  bool let = word && !escaped && strcmp(text, "let") == 0;
-#endif
-  if (valid[FOR_OF_START] || valid[FOR_ASYNC_OF_START]) {
-    enum Token start = FOR_OF_START;
-    if (async && next_word(lexer, "of", false)) start = FOR_ASYNC_OF_START;
-#ifdef ECMASCRIPT_SCRIPT
-    else if (let && !follows_let_declaration(lexer, true))
-      start = FOR_LET_START;
-#endif
-    return emit(lexer, valid, start);
-  }
-  if (async && (valid[ASYNC_DECLARATION_START] || valid[EXPRESSION_START])) {
-    return emit(
-      lexer,
-      valid,
-      next_word(lexer, "function", true) ? ASYNC_DECLARATION_START
-                                         : EXPRESSION_START
-    );
-  }
-#ifdef ECMASCRIPT_SCRIPT
-  if (
-    valid[ANNEX_FUNCTION_START] &&
-    !scanner->strict_depth &&
-    !escaped &&
-    !strcmp(text, "function")
-  )
-    return emit(lexer, valid, ANNEX_FUNCTION_START);
-#else
-  if (valid[DEFAULT_EXPRESSION_START] || valid[DEFAULT_DECLARATION_START]) {
-    bool declaration = word &&
-      (!strcmp(text, "function") ||
-        !strcmp(text, "class") ||
-        (async && next_word(lexer, "function", true)));
-    return emit(
-      lexer,
-      valid,
-      declaration ? DEFAULT_DECLARATION_START : DEFAULT_EXPRESSION_START
-    );
-  }
-#endif
-  if (valid[EXPRESSION_START]) {
-    bool starts = word
-      ? expression_word(text)
-      : is_ascii_digit(first) || is_one_of("([#!~+-'\"/`.", first);
-#ifdef ECMASCRIPT_SCRIPT
-    if (word && !scanner->strict_depth && strict_word(text)) {
-      starts = true;
-      if (let) starts = !follows_let_declaration(lexer, valid[LET]);
-    }
-#endif
-    if (starts && word && !strcmp(text, "import")) {
-      starts = skip_layout(lexer, false) &&
-        (lexer->lookahead == '(' || lexer->lookahead == '.');
-    }
-    if (starts) return emit(lexer, valid, EXPRESSION_START);
-  }
-  if (async && valid[ASYNC_MODIFIER]) {
-    lexer->mark_end(lexer);
-    return skip_layout(lexer, true) && emit(lexer, valid, ASYNC_MODIFIER);
-  }
-  if (first == '/') return scan_slash(scanner, lexer, valid);
-  if (!has_escape) lexer->mark_end(lexer);
-  if (escaped && !has_escape) {
-    // Owns every word with a supplementary character, because the generated
-    // lexer may see only half of a UTF-16 surrogate pair.
-    lexer->result_symbol = UNICODE_IDENTIFIER;
-    return true;
-  }
-#ifdef ECMASCRIPT_SCRIPT
-  if (
-    first == '=' &&
-    !strcmp(text, "=") &&
-    !scanner->strict_depth &&
-    emit(lexer, valid, ANNEX_INITIALIZER)
-  )
-    return true;
-  if (first == '}' && valid[SCOPE_END]) {
-    if (scanner->strict_depth) scanner->strict_depth--;
-    return emit(lexer, valid, SCOPE_END);
-  }
-  if (word && !scanner->strict_depth) {
-    if (
-      !escaped &&
-      !strcmp(text, "with") &&
-      emit(lexer, valid, WITH_STATEMENT_KEYWORD)
-    )
-      return true;
-    if (
-      !strcmp(text, "yield") &&
-      emit(lexer, valid, escaped ? SLOPPY_YIELD_START : SLOPPY_YIELD_WORD)
-    )
-      return true;
-    if (
-      (
-        strict_word(text) || !strcmp(text, "eval") || !strcmp(text, "arguments")
-      ) &&
-      valid[escaped ? SLOPPY_BINDING_START : SLOPPY_BINDING_WORD]
-    ) {
-      if (valid[LET] && let && follows_let_declaration(lexer, true))
-        return false;
-      return emit(
-        lexer,
-        valid,
-        escaped ? SLOPPY_BINDING_START : SLOPPY_BINDING_WORD
-      );
-    }
-  }
-#endif
-  if (escaped) {
-#ifdef ECMASCRIPT_SCRIPT
-    if (!strcmp(text, "await") && emit(lexer, valid, ESCAPED_AWAIT_START))
-      return true;
-#endif
-    if (reserved_word(text))
-      return emit(lexer, valid, ESCAPED_RESERVED_IDENTIFIER_START);
-    if (!strcmp(text, "eval") || !strcmp(text, "arguments"))
-      return emit(lexer, valid, ESCAPED_STRICT_NAME_START);
-    return emit(lexer, valid, ESCAPED_IDENTIFIER_START);
-  }
-  if (!strcmp(text, "?.")) return emit(lexer, valid, OPTIONAL_CHAIN_OPERATOR);
-  if (arrow) return emit(lexer, valid, ARROW);
-  bool plus = first == '+';
-  if (postfix)
-    return emit(lexer, valid, plus ? POSTFIX_INCREMENT : POSTFIX_DECREMENT);
-  if ((plus || first == '-') && text[1] == 0)
-    return emit(lexer, valid, plus ? PLUS : MINUS);
-  return false;
+  if (first == '#' && valid[PRIVATE_IDENTIFIER])
+    return scan_private_identifier(lexer);
+  const Lexeme next = read_lexeme(lexer, scanner->after_line_break);
+  if (identifier_candidate(first) && !next.word) return false;
+  if (next.comment) return scan_comment_marker(scanner, lexer, valid, &next);
+  return scan_token(scanner, lexer, valid, &next);
 }
 
 static inline bool comment_piece(TSLexer *lexer, const bool *valid) {
   if (valid[LINE_COMMENT_END]) {
     if (lexer->lookahead < 0) return false;
-    bool empty = lexer->eof(lexer) || line_end(lexer->lookahead);
+    bool empty = at_eof(lexer) || line_end(lexer->lookahead);
     skip_to_line_end(lexer);
     lexer->mark_end(lexer);
     if (lexer->lookahead >= 0x80) advance(lexer);
@@ -1350,7 +1409,7 @@ static inline bool identifier_part(TSLexer *lexer, const bool *valid) {
     return emit(lexer, valid, IDENTIFIER_ESCAPE_START);
   }
   bool any = private_name;
-  while (!lexer->eof(lexer)) {
+  while (!at_eof(lexer)) {
     uint32_t c = (uint32_t)lexer->lookahead;
     if (!is_lead_surrogate(c) && !identifier_kind(c)) break;
     if (!identifier_kind(take_scalar(lexer))) break;
@@ -1362,23 +1421,22 @@ static inline bool identifier_part(TSLexer *lexer, const bool *valid) {
 }
 
 static inline bool
-scan_javascript(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
-  if (valid[ERROR_SENTINEL]) {
-    if (starts_supplementary(lexer->lookahead))
-      return scan_supplementary(lexer, valid);
-    if (scanner->regexp.mode == JAVASCRIPT && take(lexer, '/'))
-      return scan_slash(scanner, lexer, valid);
-    if (
-      scanner->regexp.mode == JAVASCRIPT &&
-      valid[PRIVATE_IDENTIFIER] &&
-      lexer->lookahead == '#'
-    )
-      return scan_private_identifier(lexer);
-    return scanner->regexp.mode != JAVASCRIPT &&
+scan_recovery(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
+  int32_t first = lexer->lookahead;
+  if (surrogate_or_supplementary(first))
+    return scan_source_character(lexer, valid);
+  if (scanner->regexp.mode != JAVASCRIPT)
+    return first == '/' &&
       !scanner->regexp.has_inner_slash &&
-      lexer->lookahead == '/' &&
       close_regexp(&scanner->regexp, lexer, valid);
-  }
+  if (first == '#' && valid[PRIVATE_IDENTIFIER])
+    return scan_private_identifier(lexer);
+  return take(lexer, '/') && scan_slash(scanner, lexer, valid);
+}
+
+static inline bool
+scan_javascript(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
+  if (valid[ERROR_SENTINEL]) return scan_recovery(scanner, lexer, valid);
   if (valid[IDENTIFIER_TEXT] || valid[PRIVATE_NAME_TEXT]) {
     lexer->mark_end(lexer);
     return identifier_part(lexer, valid);
@@ -1418,20 +1476,14 @@ static inline bool scan(void *payload, TSLexer *lexer, const bool *valid) {
   if (!scanner) return false;
   ScannerState next = *scanner;
   if (!scan_javascript(&next, lexer, valid)) return false;
+  if (lexer->result_symbol != DIVIDE && lexer->result_symbol != WHITESPACE)
+    next.slash_unclosed = false;
   if (
-    lexer->result_symbol != DIVIDE &&
-    (lexer->result_symbol != WHITESPACE || next.after_line_break)
-  )
-    next.pending_slashes = 0;
-  if (
-    lexer->result_symbol != WHITESPACE &&
-    !(lexer->result_symbol >= LINE_COMMENT_START &&
-      lexer->result_symbol <= BLOCK_COMMENT_END)
+    lexer->result_symbol != SOURCE_START &&
+    (lexer->result_symbol < WHITESPACE ||
+      lexer->result_symbol > BLOCK_COMMENT_END)
   )
     next.after_line_break = false;
-#ifdef ECMASCRIPT_SCRIPT
-  if (lexer->result_symbol == SOURCE_START) next.after_line_break = true;
-#endif
   *scanner = next;
   return true;
 }

@@ -60,6 +60,94 @@ const cases = [
   },
   {
     language: js_script,
+    name: "Editing the arrow and a later await turns an async list between parameters and arguments",
+    initial: "async (x = [[], []], y = 1) => 0;",
+    edits: [
+      ["y = 1", "y = await", true],
+      [" => 0", "", false],
+      ["y = await", "y = function*(){}", false],
+      [");", ") => 0;", false],
+      ["[[], []]", "await", true],
+    ],
+  },
+  {
+    language: js_script,
+    name: "Completing or uncommenting an arrow apart from its list turns an async call into a function",
+    initial: "async(a) =0;",
+    edits: [
+      ["0", ">0", false],
+      ["=>", "//=>", false],
+      ["//", "", false],
+    ],
+  },
+  {
+    name: "The token after a comment decides how the text before it is read",
+    initial: "c/**/=f;\n[z]/**/=1;",
+    edits: [
+      ["=f", "=>f", false],
+      ["=1", "+1", false],
+      ["=>f", "=f", false],
+      ["+1", "=1", false],
+    ],
+  },
+  {
+    name: "The token after a line break decides whether it ends the statement",
+    initial: "b()/*\n*/ c;\n[z]\n=1;\nfor ([z]\nin y);",
+    edits: [
+      [" c", " -c", false],
+      ["=1", "+1", false],
+      ["in y", ";;", false],
+      [" -c", " c", false],
+      ["+1", "=1", false],
+      [";;", "in y", false],
+    ],
+  },
+  {
+    name: "A line break before a complete statement stays its end when a string is closed",
+    initial: "x = `t`\n* ''\n/* note\n */ w",
+    edits: [
+      ["''", "'", true],
+      ["* '", "* ''", false],
+    ],
+  },
+  {
+    name: "The token after a closing parenthesis turns its list into parameters",
+    initial: "([v]) + y // note",
+    edits: [
+      ["+", "=", true],
+      ["=", "=>", false],
+      ["=>", "+", false],
+    ],
+  },
+  {
+    name: "Restoring a parameter pattern keeps async before its list a modifier",
+    initial: "(async (a, {b = {}} /* note */) => b);",
+    edits: [
+      ["(a, {b", "(ab", true],
+      ["(ab", "(a, {b", false],
+    ],
+  },
+  {
+    language: js_script,
+    name: "A line break after an HTML-like comment starts the next token on a new line",
+    initial: "x\n/**/ --> /\n1",
+    edits: [
+      ["--> /", "--> \n/", false],
+      ["--> \n/", "--> /", false],
+    ],
+  },
+  {
+    name: "Closing a regexp or correcting its flags replaces the division recovered in its place",
+    initial: 'x = a / "["; f(/b;c/);',
+    edits: [
+      ["c/", "c", true],
+      ["c)", "c/)", false],
+      ["c/", "c/uv", true],
+      ["uv", "v", false],
+    ],
+  },
+  {
+    language: js_script,
     name: "Removing an empty if body makes the following labelled function its clause",
     initial: "if (x); a: b: function f() {}",
     edits: [

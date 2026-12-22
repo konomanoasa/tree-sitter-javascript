@@ -300,6 +300,98 @@ let x
       (identifier))))
 
 ==================
+An operator on the next line starts a new statement after text it cannot continue
+:language(js_module)
+==================
+import "m"
+(a);
+export {b}
+[c];
+f = () => {}
++d;
+l: for (;;) { continue l
+-e }
+debugger
+`t`;
+x++
+(y);
+class C { p
+*g() {} }
+
+---
+
+(module
+  (import_declaration
+    source: (string
+      (string_content)))
+  (expression_statement
+    expression: (parenthesized_expression
+      (identifier)))
+  (export_declaration
+    clause: (named_exports
+      (export_specifier
+        name: (identifier))))
+  (expression_statement
+    expression: (array
+      (identifier)))
+  (expression_statement
+    expression: (assignment_expression
+      left: (identifier)
+      right: (arrow_function
+        parameters: (formal_parameters)
+        body: (statement_block))))
+  (expression_statement
+    expression: (unary_expression
+      argument: (identifier)))
+  (labelled_statement
+    label: (identifier)
+    body: (for_statement
+      body: (statement_block
+        (continue_statement
+          label: (identifier))
+        (expression_statement
+          expression: (unary_expression
+            argument: (identifier))))))
+  (debugger_statement)
+  (expression_statement
+    expression: (template_string
+      (template_content)))
+  (expression_statement
+    expression: (update_expression
+      argument: (identifier)))
+  (expression_statement
+    expression: (parenthesized_expression
+      (identifier)))
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (class_field
+        name: (identifier))
+      (method_definition
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (statement_block)))))
+
+==================
+An update of a call target in Script ends before an index on the next line
+:language(js_script)
+==================
+f()++
+[x];
+
+---
+
+(script
+  (expression_statement
+    expression: (update_expression
+      argument: (call_expression
+        function: (identifier)
+        arguments: (arguments))))
+  (expression_statement
+    expression: (array
+      (identifier))))
+
+==================
 Object bindings own a default initializer
 :language(js_module)
 ==================
@@ -528,6 +620,32 @@ class C {
           parameters: (formal_parameters)
           body: (statement_block)))
       (class_static_block
+        body: (statement_block)))))
+
+==================
+An escaped get before a line break names a field instead of starting an accessor
+:language(js_module)
+==================
+class C {
+  g\u{65}t
+  m() {}
+}
+
+---
+
+(module
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (class_field
+        name: (identifier
+          part: (identifier_text)
+          part: (escape_sequence
+            value: (code_point))
+          part: (identifier_text)))
+      (method_definition
+        name: (identifier)
+        parameters: (formal_parameters)
         body: (statement_block)))))
 
 ==================

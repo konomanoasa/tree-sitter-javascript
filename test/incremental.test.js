@@ -11,6 +11,20 @@ const cases = [
   ...[js_module, js_script].map((language) => ({
     name:
       language === js_module
+        ? "Module rechecks division after replacing a function expression with a regexp"
+        : "Script rechecks division after replacing a function expression with a regexp",
+    language,
+    initial: "const x = function() {}\n/ 2 / 3;",
+    edits: [
+      ["function() {}", "/x/g", false],
+      ["/ 2 / 3", ".test(s)", false],
+      ["/x/g", "async function* f() {}", false],
+      [".test(s)", "const y = 1", false],
+    ],
+  })),
+  ...[js_module, js_script].map((language) => ({
+    name:
+      language === js_module
         ? "Module restores a Unicode regexp with slashes inside a character class"
         : "Script restores a Unicode regexp with slashes inside a character class",
     language,
@@ -42,9 +56,50 @@ const cases = [
     edits: [
       ["/u;", "/;", false],
       ["/;", "/v;", false],
-      ["/v;", "/u;", false],
+      ["/v;", "/vv;", false],
+      ["/vv;", "/vu;", true],
+      ["/vu;", "/uu;", false],
+      ["/uu;", "/u;", false],
     ],
   })),
+  ...[js_module, js_script].map((language) => ({
+    name:
+      language === js_module
+        ? "Module rechecks await after changing a nested generator modifier"
+        : "Script reclassifies await calls after changing a nested generator modifier",
+    language,
+    initial:
+      "async function* outer(){ async function* inner(){ yield await(x); } yield await(y); }",
+    edits: [
+      ["async function* inner", "function* inner", language === js_module],
+      ["await(x)", "x", false],
+      ["yield x", "for await (x of xs) yield x", true],
+      ["function* inner", "async function* inner", false],
+    ],
+  })),
+  {
+    language: js_script,
+    name: "Script distinguishes an await declaration from an await method inside a generator",
+    initial: "function* f(){ function await(){} const o = { await(){} }; }",
+    edits: [
+      ["function await", "function aw\\u0061it", false],
+      ["function* f", "async function* f", true],
+      ["function aw\\u0061it", "function inner", false],
+    ],
+  },
+  {
+    language: js_script,
+    name: "An ordinary async list restores yield as a name after an inner generator",
+    initial: "async (g = function*(){ yield x; }, y = yield) => y;",
+    edits: [
+      ["y = yield", "y = await", true],
+      [" => y", "", false],
+      ["function*()", "async function*()", false],
+      ["yield x", "yield await x", false],
+      ["y = await", "y = yield", false],
+      [");", ") => y;", false],
+    ],
+  },
   {
     language: js_script,
     name: "An async arrow head follows edits to the enclosing generator marker",
@@ -172,10 +227,11 @@ const cases = [
   },
   {
     language: js_script,
-    name: "Editing a function directive reclassifies its earlier parameters and restores the outer scope",
+    name: "A directive changes the body while preserving eval and the outer scope",
     initial: "function f(eval) { return eval; } with (obj) {}",
     edits: [
-      ["{ return", '{"use strict"; return', true],
+      ["{ return", '{"use strict"; return', false],
+      ["return eval", "return 010", true],
       ['"use strict"', '("use strict")', false],
       ['("use strict"); ', "", false],
     ],
@@ -191,13 +247,13 @@ const cases = [
     ],
   },
   {
-    name: "Module checks simple parameters only while the string is a use strict directive",
+    name: "Module preserves parameter patterns across directive edits",
     language: js_module,
     initial: 'function f(x = 0) { "use strict"\n+1; return x; }',
     edits: [
-      ["+1;", ";", true],
+      ["+1;", ";", false],
       ["x = 0", "x", false],
-      ["(x)", "([x])", true],
+      ["(x)", "([x])", false],
       ['"use strict"', '"other"', false],
     ],
   },

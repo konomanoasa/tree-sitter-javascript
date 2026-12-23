@@ -118,6 +118,25 @@ export default async function(){}
       body: (statement_block))))
 
 ==================
+A call-like continuation after a default generator declaration starts a statement
+:language(js_module)
+==================
+export default async function* f() {}
+(x);
+
+---
+
+(module
+  (export_declaration
+    declaration: (async_generator_declaration
+      name: (identifier)
+      parameters: (formal_parameters)
+      body: (statement_block)))
+  (expression_statement
+    expression: (parenthesized_expression
+      (identifier))))
+
+==================
 A re-export allows string names among identifier references
 :language(js_module)
 ==================

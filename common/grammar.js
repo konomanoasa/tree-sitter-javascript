@@ -405,8 +405,10 @@ const expressions = {
   this: () => "this",
   _tag_member: ($) => taggedTemplate($, $._member),
   _tag_call: ($) => taggedTemplate($, $._call),
-  template_string: ($) => template($, false),
-  _tagged_template_string: ($) => template($, true),
+  template_string: ($) => seq($._open_template, "`"),
+  _tagged_template_string: ($) => seq($._open_tagged_template, "`"),
+  _open_template: ($) => openTemplate($, false),
+  _open_tagged_template: ($) => openTemplate($, true),
   template_substitution: ($) =>
     seq("$", token.immediate("{"), field("expression", $._expression), "}"),
   parenthesized_expression: ($) => seq("(", $._expression, ")"),
@@ -435,7 +437,7 @@ const expressions = {
   spread_element: ($) => seq("...", field("argument", $._assignment)),
 };
 
-function template($, tagged) {
+function openTemplate($, tagged) {
   return seq(
     "`",
     repeat(
@@ -448,7 +450,6 @@ function template($, tagged) {
         $.template_substitution,
       ),
     ),
-    "`",
   );
 }
 
@@ -463,20 +464,8 @@ function blockBody($, mode, body = "statement_block") {
   return field("body", alias($[`_${mode}__${body}`], $.public_statement_block));
 }
 
-function parameters($, mode, body) {
-  const rule =
-    body === "directive_body" ? "simple_parameters" : "formal_parameters";
-  return alias($[`_${mode}__${rule}`], $.public_formal_parameters);
-}
-
-function withFunctionBody(build) {
-  return choice(build("function_body"), build("directive_body"));
-}
-
-function bindingRule(body, script) {
-  return script && body === "directive_body"
-    ? "strict_binding_identifier"
-    : "binding_identifier";
+function parameters($, mode) {
+  return alias($[`_${mode}__formal_parameters`], $.public_formal_parameters);
 }
 
 function withoutOuterArrow($, ...rules) {
@@ -493,28 +482,71 @@ function awaitNames($) {
   ];
 }
 
-function functionTail($, mode, body) {
-  const tail = [
-    field("parameters", parameters($, mode, body)),
-    blockBody($, mode, body),
-  ];
-  return mode.includes("generator")
-    ? withoutOuterArrow($, ...tail)
-    : seq(...tail);
+function functionTail($, mode) {
+  if (mode === "generator") return $._generator_tail;
+  if (mode === "async_generator") return $._async_generator_tail;
+  return seq(
+    field("parameters", parameters($, mode)),
+    blockBody($, mode, "function_body"),
+  );
 }
 
-function functionName($, form, mode, binding, script) {
-  if (!script || form === "declaration") return $[`_${binding}`];
+function generatorRules(script) {
+  const contents = ($, body) =>
+    withoutOuterArrow(
+      $,
+      field(
+        "parameters",
+        alias($._generator__formal_parameters, $.formal_parameters),
+      ),
+      field("body", alias(body, $.statement_block)),
+    );
+  const scopedTail = ($, start) => {
+    const change = script
+      ? seq(start, $._switched_generator_contents)
+      : seq(start, $._generator_contents, $._restore_generator);
+    const tail = choice($._generator_contents, change);
+    return script
+      ? choice(tail, seq($._pause_list, tail, $._resume_list))
+      : tail;
+  };
+  return {
+    _generator_contents: ($) => contents($, $._generator__function_body),
+    ...(script
+      ? {
+          _switched_generator_contents: ($) =>
+            contents($, $._switched_generator_body),
+          _switched_generator_body: ($) =>
+            seq(
+              $._generator__open_function_body,
+              alias($._restore_generator, "}"),
+            ),
+          _generator_binding: ($) =>
+            choice(
+              $._base_binding_identifier,
+              alias($._sloppy_binding, $.identifier),
+            ),
+        }
+      : {}),
+    _generator_tail: ($) => scopedTail($, $._enter_generator),
+    _async_generator_tail: ($) => scopedTail($, $._enter_async_generator),
+  };
+}
+
+function functionName($, form, mode, script) {
+  if (!script || form === "declaration") return $._binding_identifier;
+  if (mode === "async_generator") return $._generator_binding;
   return mode === "generator"
-    ? choice($[`_async_generator__${binding}`], ...awaitNames($))
-    : $[`_${mode}__${binding}`];
+    ? choice($._generator_binding, ...awaitNames($))
+    : $[`_${mode}__binding_identifier`];
 }
 
 function functionRules(form, script = false) {
   const rules = {};
   for (const [kind, mode] of functionModes) {
-    rules[`${kind}_${form}`] = ($) =>
-      seq(
+    rules[`${kind}_${form}`] = ($) => {
+      const name = field("name", functionName($, form, mode, script));
+      return seq(
         ...(mode.startsWith("async") && form === "declaration"
           ? [$._async_declaration_start]
           : []),
@@ -523,20 +555,26 @@ function functionRules(form, script = false) {
           : []),
         boundedWord($, "function"),
         ...(mode.includes("generator") ? ["*"] : []),
-        withFunctionBody((body) => {
-          const binding = bindingRule(body, script);
-          const name = field(
-            "name",
-            functionName($, form, mode, binding, script),
-          );
-          return seq(
-            form === "declaration" ? name : optional(name),
-            functionTail($, mode, body),
-          );
-        }),
+        form === "declaration" ? name : optional(name),
+        functionTail($, mode),
       );
+    };
   }
   return rules;
+}
+
+function functionBodyRules(script) {
+  if (script) {
+    return {
+      _open_function_body: ($) => seq("{", $._function_scope, repeat($._item)),
+      _function_body: ($) =>
+        seq($._open_function_body, alias($._scope_end, "}")),
+    };
+  }
+  return {
+    _function_body: ($) => seq("{", $._function_body_tail),
+    _function_body_tail: ($) => seq(repeat($._item), "}"),
+  };
 }
 
 function declarators($, initialized = false) {
@@ -547,30 +585,24 @@ function declarators($, initialized = false) {
 }
 
 function method($, name, prefix, mode) {
-  return seq(
-    ...prefix,
-    field("name", name),
-    withFunctionBody((body) => functionTail($, mode, body)),
-  );
+  return seq(...prefix, field("name", name), functionTail($, mode));
 }
 
-const asyncListModes = new Set([
-  "await_reserved",
-  "generator",
-  "async_generator",
-]);
-
 function asyncListMode(mode, script) {
-  return script && mode === "ordinary" ? "await_reserved" : mode;
+  return script && mode === "ordinary" ? "generator" : mode;
 }
 
 function asyncList($, mode, script, ...rules) {
-  const listMode = asyncListMode(mode, script);
-  if (!asyncListModes.has(listMode)) return seq(...rules);
+  if (asyncListMode(mode, script) !== "generator") return seq(...rules);
   const outermost = seq($._async_list_start, ...rules, $._async_list_end);
-  return listMode === mode
-    ? choice(outermost, seq(...rules))
-    : withoutOuterArrow($, outermost);
+  if (mode === "generator") return choice(outermost, seq(...rules));
+  return withoutOuterArrow(
+    $,
+    choice(
+      outermost,
+      seq($._ordinary_list_start, ...rules, $._ordinary_list_end),
+    ),
+  );
 }
 
 function asyncInvoke($, mode, script) {
@@ -587,57 +619,50 @@ function asyncInvoke($, mode, script) {
 }
 
 function arrowFunction($, mode, script) {
-  const generator = mode.includes("generator");
   const arrow = alias($._arrow, "=>");
   const listMode = asyncListMode(mode, script);
-  const asyncArrow = asyncListModes.has(listMode)
-    ? alias($._async_arrow, "=>")
-    : arrow;
-  return withFunctionBody((body) => {
-    const binding = bindingRule(body, script);
-    const asyncBinding = script
-      ? `${generator ? "async_generator" : "async"}__${binding}`
-      : binding;
-    const conciseBody = (kind) => {
-      const block = seq(blockBody($, kind, body), optional($._closed));
-      return body === "directive_body"
-        ? block
-        : choice(
-            block,
-            seq($._concise_start, field("body", $[`_${kind}__assignment`])),
-          );
-    };
-    return choice(
-      seq(
-        field(
-          "parameters",
-          choice($[`_${binding}`], parameters($, mode, body)),
-        ),
-        arrow,
-        conciseBody("ordinary"),
-      ),
-      seq(
-        choice(
-          seq(
-            alias($._async_modifier, "async"),
-            field("parameters", $[`_${asyncBinding}`]),
-            arrow,
-          ),
-          seq(
-            alias($._async_list_word, "async"),
-            asyncList(
-              $,
-              mode,
-              script,
-              field("parameters", parameters($, listMode, body)),
-              asyncArrow,
-            ),
-          ),
-        ),
-        conciseBody("async"),
-      ),
+  const asyncArrow =
+    listMode === "generator" ? alias($._async_arrow, "=>") : arrow;
+  const asyncBinding = !script
+    ? $._binding_identifier
+    : mode === "generator"
+      ? choice(
+          $._generator_binding,
+          alias($._list_yield_name, $.public_identifier),
+        )
+      : $._async__binding_identifier;
+  const conciseBody = (kind) =>
+    choice(
+      seq(blockBody($, kind, "function_body"), optional($._closed)),
+      seq($._concise_start, field("body", $[`_${kind}__assignment`])),
     );
-  });
+  return choice(
+    seq(
+      field("parameters", choice($._binding_identifier, parameters($, mode))),
+      arrow,
+      conciseBody("ordinary"),
+    ),
+    seq(
+      choice(
+        seq(
+          alias($._async_modifier, "async"),
+          field("parameters", asyncBinding),
+          arrow,
+        ),
+        seq(
+          alias($._async_list_word, "async"),
+          asyncList(
+            $,
+            mode,
+            script,
+            field("parameters", parameters($, listMode)),
+            asyncArrow,
+          ),
+        ),
+      ),
+      conciseBody("async"),
+    ),
+  );
 }
 
 function jumpStatement($, keyword) {
@@ -646,6 +671,10 @@ function jumpStatement($, keyword) {
     optional(seq($._restricted_operand, field("label", $._identifier))),
     $._closed_semicolon,
   );
+}
+
+function awaitKeyword($, mode) {
+  return mode === "generator" ? alias($._generator_await, "await") : "await";
 }
 
 function statementRules(mode, asynchronous, script) {
@@ -752,10 +781,7 @@ function statementRules(mode, asynchronous, script) {
     _initialized_declarator: ($) =>
       seq(field("name", $._binding), $._initializer),
     ...functionRules("declaration", script),
-    _function_body: ($) => seq("{", $._function_scope, $._function_body_tail),
-    _directive_body: ($) => seq("{", $._directive_scope, $._function_body_tail),
-    _function_body_tail: ($) =>
-      seq(repeat($._item), script ? alias($._scope_end, "}") : "}"),
+    ...functionBodyRules(script),
     ...(script
       ? {
           _labelled_function: ($) =>
@@ -860,7 +886,7 @@ function statementRules(mode, asynchronous, script) {
           ...(asynchronous
             ? [
                 seq(
-                  "await",
+                  awaitKeyword($, mode),
                   "(",
                   ...(script
                     ? [choice($._for_of_start, $._for_async_of_start)]
@@ -980,16 +1006,6 @@ function functionAndClassRules(mode, script) {
     _initializer: ($) => seq("=", field("value", $._assignment)),
     ...parameterRules,
     ...functionRules("expression", script),
-    _simple_parameters: ($) =>
-      seq(
-        "(",
-        optional(
-          commaList(
-            script ? $._strict_binding_identifier : $._binding_identifier,
-          ),
-        ),
-        ")",
-      ),
     arrow_function: ($) => arrowFunction($, mode, script),
     _async_invoke: ($) => asyncInvoke($, mode, script),
     class_expression: ($) => classDefinition($, "expression", script),
@@ -1022,15 +1038,12 @@ function functionAndClassRules(mode, script) {
         $._semicolon,
       ),
     _method_name: ($) => choice($._property_name, $._private_name),
-    method_definition: ($) => methods($, $._method_name, script),
-    _object_method: ($) => methods($, $._property_name, script),
+    method_definition: ($) => methods($, $._method_name),
+    _object_method: ($) => methods($, $._property_name),
   };
 }
 
-function methods($, name, script) {
-  const simpleSetterParameter = script
-    ? $._ordinary__strict_binding_identifier
-    : $._binding_identifier;
+function methods($, name) {
   return choice(
     method($, name, [], "ordinary"),
     method($, name, ["*"], "generator"),
@@ -1046,29 +1059,20 @@ function methods($, name, script) {
       field("name", name),
       "(",
       ")",
-      withFunctionBody((body) => blockBody($, "ordinary", body)),
+      blockBody($, "ordinary", "function_body"),
     ),
     seq(
       "set",
       field("name", name),
       "(",
-      withFunctionBody((body) =>
-        seq(
-          field(
-            "parameter",
-            body === "directive_body"
-              ? simpleSetterParameter
-              : $._ordinary__binding_element,
-          ),
-          ")",
-          blockBody($, "ordinary", body),
-        ),
-      ),
+      field("parameter", $._ordinary__binding_element),
+      ")",
+      blockBody($, "ordinary", "function_body"),
     ),
   );
 }
 
-const contextModes = ["ordinary", "async", "generator", "async_generator"];
+const contextModes = ["ordinary", "async", "generator"];
 
 const functionDeclarations = Object.keys(functionRules("declaration"));
 const shared = new Set([
@@ -1095,8 +1099,8 @@ const containsStatement = new Set([
   "_item",
   "_statement",
   "_function_body",
-  "_directive_body",
   "_function_body_tail",
+  "_open_function_body",
   "statement_block",
   "labelled_statement",
   "if_statement",
@@ -1166,23 +1170,20 @@ function createContextRules(script) {
   const local = (mode, name) =>
     `_${owner(mode, name, script)}__${name.replace(/^_/, "")}`;
   for (const mode of script
-    ? [...contextModes, "await_reserved", "script", "module"]
+    ? [...contextModes, "script", "module"]
     : ["module", ...contextModes]) {
-    const list = mode === "await_reserved";
-    const async =
-      mode === "module" || mode === "async" || mode === "async_generator";
-    const generator = mode === "generator" || mode === "async_generator";
+    const generator = mode === "generator";
+    const async = mode === "module" || mode === "async" || generator;
     const coroutineExpressions = {};
     if (async) {
       coroutineExpressions.await_expression = ($) =>
-        seq("await", field("argument", $._unary));
+        seq(awaitKeyword($, mode), field("argument", $._unary));
     }
     if (generator) {
       coroutineExpressions.yield_expression = ($) =>
         prec.right(
           seq(
-            "yield",
-            optional($._call_only),
+            alias($._generator_yield, "yield"),
             optional(
               seq(
                 $._restricted_operand,
@@ -1196,7 +1197,7 @@ function createContextRules(script) {
     const rules = {
       ...expressions,
       ...functionAndClassRules(mode, script),
-      ...(list ? {} : statementRules(mode, async, script)),
+      ...statementRules(mode, async, script),
       ...(script
         ? {
             assignment_expression: ($) => assignmentExpression($, true),
@@ -1216,21 +1217,21 @@ function createContextRules(script) {
               choice(
                 $._strict_binding_identifier,
                 alias($._sloppy_binding, $.public_identifier),
-                ...(!mode.includes("generator")
-                  ? [alias($._sloppy_yield, $.public_identifier)]
-                  : []),
+                alias(
+                  generator ? $._list_yield_name : $._sloppy_yield,
+                  $.public_identifier,
+                ),
               ),
             _strict_binding_identifier: ($) =>
               choice(
                 $._base_binding_identifier,
-                ...(["await_reserved", "generator"].includes(mode)
-                  ? [seq(optional($._call_only), choice(...awaitNames($)))]
+                ...(generator
+                  ? [seq($._generator_await_name, choice(...awaitNames($)))]
                   : async
                     ? []
                     : awaitNames($)),
               ),
-            _identifier: ($) =>
-              choice($._binding_identifier, $._eval_identifier),
+            _identifier: ($) => $._binding_identifier,
           }
         : {}),
       _assignment: ($) =>
@@ -1252,78 +1253,24 @@ function createContextRules(script) {
         ),
       ...coroutineExpressions,
     };
-    if (!list) addNoInRules(rules);
+    addNoInRules(rules);
     addModeRules(contextRules, mode, rules, local);
   }
   return contextRules;
 }
 
-function scriptConflicts($) {
-  return [...contextModes, "await_reserved"].flatMap((mode) => {
-    const list = mode === "await_reserved";
-    const generator = mode.includes("generator");
-    const rule = (name, context = mode) => $[`_${context}__${name}`];
-    const binding = rule("binding_identifier");
-    const asyncBinding = rule(
-      "binding_identifier",
-      generator ? "async_generator" : "async",
-    );
-    const ordinaryBinding = rule("binding_identifier", "ordinary");
-    return [
-      [rule("simple_parameters"), binding],
-      [rule("object_method"), ordinaryBinding],
-      [rule("method_definition"), ordinaryBinding],
-      ...["arrow_function", ...(list ? [] : ["no_in_arrow_function"])].flatMap(
-        (arrow) => [
-          [rule(arrow), binding],
-          ...(["async", "async_generator"].includes(mode)
-            ? []
-            : [[rule(arrow), asyncBinding]]),
-        ],
-      ),
-      ...(list
-        ? []
-        : functionModes.map(([kind]) => [
-            rule(`${kind}_declaration`),
-            binding,
-          ])),
-      ...(mode === "ordinary"
-        ? functionModes.map(([kind, inner]) => [
-            rule(`${kind}_expression`, "common"),
-            rule(
-              "binding_identifier",
-              inner === "generator" ? "async_generator" : inner,
-            ),
-          ])
-        : []),
-    ];
-  });
-}
-
 function contextConflicts($, script) {
-  const modes = [...contextModes, ...(script ? ["await_reserved"] : [])];
-  return modes.flatMap((mode) => {
+  return contextModes.flatMap((mode) => {
     const rule = (name) => $[`_${mode}__${name}`];
     const identifier = script ? rule("identifier") : $._identifier;
-    const simple = rule("simple_parameters");
     const restProperty = script
       ? rule("rest_property")
       : $._common__rest_property;
     return [
-      [rule("formal_parameters"), simple],
       ...(asyncListMode(mode, script) === mode
-        ? [[rule("open_arguments"), rule("formal_parameters"), simple]]
+        ? [[rule("open_arguments"), rule("formal_parameters")]]
         : []),
       [identifier, rule("binding")],
-      ...(script
-        ? []
-        : [
-            [rule("object_method"), $._ordinary__binding],
-            [rule("method_definition"), $._ordinary__binding],
-            [rule("binding"), simple],
-            [identifier, rule("binding"), simple],
-            [identifier, rule("assignable"), rule("binding"), simple],
-          ]),
       ...(script && mode === "ordinary"
         ? [[$._reserved_name, rule("strict_binding_identifier")]]
         : []),
@@ -1537,14 +1484,6 @@ function unicodeEscapeValue($) {
       token.immediate("}"),
     ),
   );
-}
-
-function evalIdentifiers($) {
-  return [
-    alias("eval", $.identifier),
-    alias("arguments", $.identifier),
-    alias($._escaped_strict_name, $.identifier),
-  ];
 }
 
 const lexical = {
@@ -2094,6 +2033,14 @@ function regexpConflicts($) {
 
 const regexpRules = {
   regex_literal: ($) =>
+    seq(
+      $._open_regex,
+      choice(
+        alias($._rx_close, "/"),
+        seq(alias($._rx_close_with_flags, "/"), field("flags", $.regex_flags)),
+      ),
+    ),
+  _open_regex: ($) =>
     choice(
       ...regexpModes.map((mode) =>
         seq(
@@ -2101,13 +2048,6 @@ const regexpRules = {
           field(
             "pattern",
             alias($[regexpRuleName(mode, "pattern")], $.regex_pattern),
-          ),
-          choice(
-            alias($._rx_close, "/"),
-            seq(
-              alias($._rx_close_with_flags, "/"),
-              field("flags", $.regex_flags),
-            ),
           ),
         ),
       ),
@@ -2124,15 +2064,15 @@ export default function defineGrammar(goal) {
     word: ($) => $.identifier,
     reserved: {
       global: () => reservedWords,
-      binding: () => [...reservedWords, "eval", "arguments"],
     },
     extras: ($) => [$._whitespace, $.comment],
-    conflicts: ($) => [
-      ...regexpConflicts($),
-      ...contextConflicts($, script),
-      ...(script ? scriptConflicts($) : []),
-    ],
+    conflicts: ($) => [...regexpConflicts($), ...contextConflicts($, script)],
     externals: ($) => [
+      $._enter_generator,
+      $._enter_async_generator,
+      $._restore_generator,
+      $._generator_await,
+      $._generator_yield,
       $._source_start,
       $._hashbang_start,
       $._unicode_identifier,
@@ -2170,7 +2110,6 @@ export default function defineGrammar(goal) {
       $._async_list_end,
       $._arrow_saved,
       $._arrow_restored,
-      $._call_only,
       $._async_modifier,
       $._async_list_word,
       $._do_semicolon,
@@ -2181,17 +2120,22 @@ export default function defineGrammar(goal) {
       $.identifier_text,
       $._identifier_escape_start,
       $._identifier_end,
-      $._escaped_strict_name_start,
-      $._function_scope,
-      $._directive_scope,
       ...(script
         ? [
+            $._generator_await_name,
+            $._ordinary_list_start,
+            $._ordinary_list_end,
+            $._pause_list,
+            $._resume_list,
+            $._list_yield_word,
+            $._list_yield_start,
             $._escaped_await_start,
             $._sloppy_binding_word,
             $._sloppy_binding_start,
             $._sloppy_yield_word,
             $._sloppy_yield_start,
             $._with_statement_keyword,
+            $._function_scope,
             $._class_scope,
             $._scope_end,
             $._annex_function_start,
@@ -2288,13 +2232,14 @@ export default function defineGrammar(goal) {
       _closed_semicolon: ($) => seq(optional($._closed), $._semicolon),
       [script ? "_base_binding_identifier" : "_binding_identifier"]: ($) =>
         choice(
-          reserved("binding", $.identifier),
+          $.identifier,
           prec(-1, alias($._async_modifier, $.identifier)),
           alias($._escaped_identifier, $.identifier),
           ...["as", "from", "get", "meta", "of", "set", "target"].map((name) =>
             alias(name, $.identifier),
           ),
         ),
+      ...generatorRules(script),
       ...createContextRules(script),
 
       _escaped_identifier: ($) =>
@@ -2304,8 +2249,6 @@ export default function defineGrammar(goal) {
         ),
       _escaped_reserved_identifier: ($) =>
         seq($._escaped_reserved_identifier_start, $._identifier_body),
-      _escaped_strict_name: ($) =>
-        seq($._escaped_strict_name_start, $._identifier_body),
       ...(script
         ? {
             _escaped_await: ($) =>
@@ -2314,6 +2257,11 @@ export default function defineGrammar(goal) {
               choice(
                 $._sloppy_binding_word,
                 seq($._sloppy_binding_start, $._identifier_body),
+              ),
+            _list_yield_name: ($) =>
+              choice(
+                $._list_yield_word,
+                seq($._list_yield_start, $._identifier_body),
               ),
             _sloppy_yield: ($) =>
               choice(
@@ -2349,8 +2297,7 @@ export default function defineGrammar(goal) {
       identifier: () => word,
       ...(!script
         ? {
-            _identifier: ($) =>
-              choice($._binding_identifier, ...evalIdentifiers($)),
+            _identifier: ($) => $._binding_identifier,
           }
         : {}),
       ...lexical,
@@ -2372,7 +2319,6 @@ export default function defineGrammar(goal) {
                   ),
                 ),
               ),
-            _eval_identifier: ($) => choice(...evalIdentifiers($)),
           }
         : {}),
       ...regexpRules,

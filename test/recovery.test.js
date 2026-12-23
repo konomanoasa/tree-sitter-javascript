@@ -108,6 +108,20 @@ for (const [goal, language] of Object.entries({
       kept: [before],
     },
     {
+      name: "an unclosed function declaration preserves the preceding declaration",
+      statement: "function f() {}",
+      edit: ["{}", "{"],
+      error: true,
+      kept: [before],
+    },
+    {
+      name: "a missing generator body close before an immediate call preserves both declarations",
+      statement: "const a = (function* () {yield 1;})()",
+      edit: ["})()", ")()"],
+      error: true,
+      kept: both,
+    },
+    {
       name: "restoring a quote before a line break restores the following declaration",
       statement: "const s = 'text';",
       edit: ["text';", "text"],

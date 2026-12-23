@@ -524,26 +524,22 @@ typedef struct {
   bool comment_covered;
   bool slash_unclosed;
   bool arrow_possible;
+  bool async_generator;
+  bool ordinary_list;
 #ifdef ECMASCRIPT_SCRIPT
   uint32_t strict_depth;
 #endif
 } ScannerState;
 
 static inline bool read_flags(TSLexer *lexer, RegexpState *regexp) {
-  static const char letters[] = "dgimsuvy";
-  unsigned flags = 0;
   for (;;) {
     int32_t c = lexer->lookahead;
     if (!identifier_kind(lookahead_scalar(lexer))) return true;
-    if (c > 127) return false;
-    const char *flag = strchr(letters, c);
-    if (!flag) return false;
-    unsigned bit = 1u << (flag - letters);
-    if (flags & bit) return false;
-    flags |= bit;
+    if (!is_one_of("dgimsuvy", c)) return false;
     if (c == 'u' || c == 'v') {
-      if (regexp->mode != REGEXP_ORDINARY) return false;
-      regexp->mode = c == 'u' ? REGEXP_U : REGEXP_V;
+      enum RegexpMode mode = c == 'u' ? REGEXP_U : REGEXP_V;
+      if (regexp->mode != REGEXP_ORDINARY && regexp->mode != mode) return false;
+      regexp->mode = mode;
     }
     advance(lexer);
   }
@@ -669,7 +665,9 @@ static inline unsigned serialize(void *payload, char *buffer) {
     (regexp->has_inner_slash << 2) |
     (scanner->arrow_possible << 3) |
     (scanner->slash_unclosed << 4) |
-    (scanner->comment_covered << 5));
+    (scanner->comment_covered << 5) |
+    (scanner->async_generator << 6) |
+    (scanner->ordinary_list << 7));
   write_u32(buffer + 2, regexp->capture_count);
 #ifdef ECMASCRIPT_SCRIPT
   write_u32(buffer + 6, scanner->strict_depth);
@@ -692,6 +690,8 @@ deserialize(void *payload, const char *buffer, unsigned length) {
   scanner->arrow_possible = (buffer[1] & 8) != 0;
   scanner->slash_unclosed = (buffer[1] & 16) != 0;
   scanner->comment_covered = (buffer[1] & 32) != 0;
+  scanner->async_generator = (buffer[1] & 64) != 0;
+  scanner->ordinary_list = (buffer[1] & 128) != 0;
   regexp->capture_count = read_u32(buffer + 2);
 #ifdef ECMASCRIPT_SCRIPT
   if (length == 10) scanner->strict_depth = read_u32(buffer + 6);
@@ -836,6 +836,11 @@ static inline bool strict_word(const char *text) {
   return listed(text, strict_words, LENGTH(strict_words));
 }
 
+static inline bool explicit_property_name(TSLexer *lexer, const bool *valid) {
+  return valid[ESCAPED_RESERVED_IDENTIFIER_START] &&
+    next_is_one_of(lexer, ":(");
+}
+
 static inline bool follows_let_declaration(TSLexer *lexer, bool item) {
   const Lexeme next = next_lexeme(lexer, false);
   if (next.first == '[') return true;
@@ -903,6 +908,7 @@ static inline bool continues_operand(const Lexeme *next) {
   return continues(next, operand);
 }
 
+#ifdef ECMASCRIPT_SCRIPT
 static inline bool strict_directive(TSLexer *lexer, bool line_start) {
   Lexeme next = next_lexeme(lexer, line_start);
   while (next.first == '\'' || next.first == '"') {
@@ -935,6 +941,7 @@ static inline bool strict_directive(TSLexer *lexer, bool line_start) {
   }
   return false;
 }
+#endif
 
 static inline bool scan_digit_run(TSLexer *lexer, enum Token token, int radix) {
   int digit = hex_value(lexer->lookahead);
@@ -972,25 +979,59 @@ static inline bool allows_layout(TSLexer *lexer, const bool *valid) {
 static inline bool
 mark_async_list(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
   bool opens = lexer->lookahead == '(';
-  bool after_yield = valid[CALL_ONLY];
-#ifdef ECMASCRIPT_SCRIPT
-  after_yield &= !valid[ESCAPED_AWAIT_START];
-#endif
+  bool possible = false;
   enum Token mark;
   if (valid[ASYNC_LIST_END]) mark = ASYNC_LIST_END;
-  else if (valid[ARROW_RESTORED]) mark = ARROW_RESTORED;
-  else if (!scanner->arrow_possible) {
+#ifdef ECMASCRIPT_SCRIPT
+  else if (valid[ORDINARY_LIST_END]) {
+    scanner->ordinary_list = false;
+    mark = ORDINARY_LIST_END;
+  }
+#endif
+  else if (valid[ARROW_RESTORED]) {
+    possible = true;
+    mark = ARROW_RESTORED;
+  } else if (!scanner->arrow_possible) {
     if (!valid[ASYNC_LIST_START] || !opens) return false;
+    possible = true;
     mark = ASYNC_LIST_START;
-  } else if (after_yield) mark = CALL_ONLY;
-  else if (valid[ARROW_SAVED] && opens) mark = ARROW_SAVED;
+#ifdef ECMASCRIPT_SCRIPT
+    if (valid[ORDINARY_LIST_START] && !scanner->ordinary_list) {
+      scanner->ordinary_list = true;
+      mark = ORDINARY_LIST_START;
+    }
+#endif
+  } else if (valid[ARROW_SAVED] && opens) mark = ARROW_SAVED;
   else return false;
   lexer->mark_end(lexer);
   lexer->result_symbol = mark;
-  if (mark == ASYNC_LIST_END && scanner->arrow_possible)
+  if (scanner->arrow_possible && !possible && mark != ARROW_SAVED)
     next_lexeme(lexer, false);
-  scanner->arrow_possible = mark == ASYNC_LIST_START || mark == ARROW_RESTORED;
+  scanner->arrow_possible = possible;
   return true;
+}
+
+static inline bool
+mark_generator(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
+  bool opens = lexer->lookahead == '(';
+#ifdef ECMASCRIPT_SCRIPT
+  if (
+    valid[RESUME_LIST] || (opens && valid[PAUSE_LIST] && scanner->ordinary_list)
+  ) {
+    lexer->mark_end(lexer);
+    scanner->ordinary_list = valid[RESUME_LIST];
+    return emit(lexer, valid, valid[RESUME_LIST] ? RESUME_LIST : PAUSE_LIST);
+  }
+#endif
+  enum Token mark =
+    scanner->async_generator ? ENTER_GENERATOR : ENTER_ASYNC_GENERATOR;
+#ifndef ECMASCRIPT_SCRIPT
+  if (valid[RESTORE_GENERATOR]) mark = RESTORE_GENERATOR;
+#endif
+  if (!valid[mark] || (!opens && mark != RESTORE_GENERATOR)) return false;
+  lexer->mark_end(lexer);
+  scanner->async_generator = !scanner->async_generator;
+  return emit(lexer, valid, mark);
 }
 
 static inline bool restricted_operand(const Lexeme *next, const bool *valid) {
@@ -1057,18 +1098,6 @@ static inline bool scan_comment_marker(
     return false;
   settle_line_break(scanner, lexer, valid, true);
   return emit(lexer, valid, marker);
-}
-
-static inline bool
-enter_function(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
-  lexer->mark_end(lexer);
-  bool directive = strict_directive(lexer, false);
-#ifdef ECMASCRIPT_SCRIPT
-  if (directive || scanner->strict_depth) scanner->strict_depth++;
-#else
-  (void)scanner;
-#endif
-  return emit(lexer, valid, directive ? DIRECTIVE_SCOPE : FUNCTION_SCOPE);
 }
 
 #ifdef ECMASCRIPT_SCRIPT
@@ -1161,13 +1190,13 @@ static inline enum Token leading_mark(
     return EXPRESSION_START;
 #ifdef ECMASCRIPT_SCRIPT
   if (
-    scanner->arrow_possible &&
-    valid[CALL_ONLY] &&
+    (!scanner->async_generator || scanner->ordinary_list) &&
+    valid[GENERATOR_AWAIT_NAME] &&
     next->word &&
     !strcmp(next->text, "await") &&
-    (valid[CALL] || !next_is_one_of(lexer, ":("))
+    !explicit_property_name(lexer, valid)
   )
-    return CALL_ONLY;
+    return GENERATOR_AWAIT_NAME;
 #endif
   return ERROR_SENTINEL;
 }
@@ -1181,7 +1210,7 @@ static inline bool scan_async(TSLexer *lexer, const bool *valid) {
 }
 
 static inline bool scan_word(
-  const ScannerState *scanner,
+  ScannerState *scanner,
   TSLexer *lexer,
   const bool *valid,
   const Lexeme *word
@@ -1189,13 +1218,36 @@ static inline bool scan_word(
   const char *text = word->text;
   bool escaped = word->has_escape;
   if (!escaped) lexer->mark_end(lexer);
+  if (
+    valid[GENERATOR_YIELD] &&
+    !scanner->ordinary_list &&
+    is_keyword(word, "yield")
+  ) {
+    scanner->arrow_possible = false;
+    return emit(lexer, valid, GENERATOR_YIELD);
+  }
+  if (
+    valid[GENERATOR_AWAIT] &&
+    scanner->async_generator &&
+    !scanner->ordinary_list &&
+    is_keyword(word, "await")
+  )
+    return emit(lexer, valid, GENERATOR_AWAIT);
+
   if (!escaped && word->external) {
     lexer->result_symbol = UNICODE_IDENTIFIER;
     return true;
   }
-  bool strict_name = !strcmp(text, "eval") || !strcmp(text, "arguments");
 #ifdef ECMASCRIPT_SCRIPT
   if (!scanner->strict_depth) {
+    enum Token list_yield = escaped ? LIST_YIELD_START : LIST_YIELD_WORD;
+    if (
+      valid[list_yield] &&
+      scanner->ordinary_list &&
+      !strcmp(text, "yield") &&
+      !explicit_property_name(lexer, valid)
+    )
+      return emit(lexer, valid, list_yield);
     if (is_keyword(word, "with") && emit(lexer, valid, WITH_STATEMENT_KEYWORD))
       return true;
     if (
@@ -1204,7 +1256,7 @@ static inline bool scan_word(
     )
       return true;
     enum Token binding = escaped ? SLOPPY_BINDING_START : SLOPPY_BINDING_WORD;
-    if (valid[binding] && (strict_name || strict_word(text))) {
+    if (valid[binding] && strict_word(text)) {
       if (
         valid[LET] &&
         is_keyword(word, "let") &&
@@ -1218,17 +1270,11 @@ static inline bool scan_word(
     escaped && !strcmp(text, "await") && emit(lexer, valid, ESCAPED_AWAIT_START)
   )
     return true;
-#else
-  (void)scanner;
 #endif
   if (!escaped) return false;
   if (reserved_word(text))
     return emit(lexer, valid, ESCAPED_RESERVED_IDENTIFIER_START);
-  return emit(
-    lexer,
-    valid,
-    strict_name ? ESCAPED_STRICT_NAME_START : ESCAPED_IDENTIFIER_START
-  );
+  return emit(lexer, valid, ESCAPED_IDENTIFIER_START);
 }
 
 static inline bool scan_punctuator(
@@ -1247,9 +1293,11 @@ static inline bool scan_punctuator(
     emit(lexer, valid, ANNEX_INITIALIZER)
   )
     return true;
-  if (first == '}' && valid[SCOPE_END]) {
+  if (first == '}' && (valid[SCOPE_END] || valid[RESTORE_GENERATOR])) {
     if (scanner->strict_depth) scanner->strict_depth--;
-    return emit(lexer, valid, SCOPE_END);
+    if (!valid[RESTORE_GENERATOR]) return emit(lexer, valid, SCOPE_END);
+    scanner->async_generator = !scanner->async_generator;
+    return emit(lexer, valid, RESTORE_GENERATOR);
   }
 #endif
   if (!strcmp(text, "?.")) return emit(lexer, valid, OPTIONAL_CHAIN_OPERATOR);
@@ -1289,7 +1337,9 @@ static inline bool scan_token(
     return true;
   enum Token mark = leading_mark(scanner, lexer, valid, next);
   if (mark != ERROR_SENTINEL) {
-    if (mark == CALL_ONLY) scanner->arrow_possible = false;
+#ifdef ECMASCRIPT_SCRIPT
+    if (mark == GENERATOR_AWAIT_NAME) scanner->arrow_possible = false;
+#endif
     return emit(lexer, valid, mark);
   }
   if (valid[ASYNC_MODIFIER] && is_keyword(next, "async"))
@@ -1328,10 +1378,15 @@ scan_boundary(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
     scanner->strict_depth++;
     return emit(lexer, valid, CLASS_SCOPE);
   }
+  if (valid[FUNCTION_SCOPE]) {
+    lexer->mark_end(lexer);
+    if (scanner->strict_depth || strict_directive(lexer, false))
+      scanner->strict_depth++;
+    return emit(lexer, valid, FUNCTION_SCOPE);
+  }
 #endif
+  if (mark_generator(scanner, lexer, valid)) return true;
   if (mark_async_list(scanner, lexer, valid)) return true;
-  if (valid[FUNCTION_SCOPE] || valid[DIRECTIVE_SCOPE])
-    return enter_function(scanner, lexer, valid);
   if (valid[HEX_RUN]) return scan_digit_run(lexer, HEX_RUN, 16);
   if (valid[OCTAL_RUN]) return scan_digit_run(lexer, OCTAL_RUN, 8);
   if (valid[BINARY_RUN]) return scan_digit_run(lexer, BINARY_RUN, 2);

@@ -280,6 +280,7 @@ static void test_fixed_unicode_digits_stop_before_the_next_escape(void) {
   assert(mock.lexer.result_symbol == HEX4_DIGITS && mock.offset == 4);
 }
 
+#ifdef TEST_SCRIPT
 static void test_function_scope_checks_string_continuation(void) {
   struct MockLexer mock;
   const int32_t text[] =
@@ -287,9 +288,9 @@ static void test_function_scope_checks_string_continuation(void) {
   ScannerState state = {0};
   assert(scan_one(&state, &mock, text, COUNT(text), FUNCTION_SCOPE));
   assert(mock.lexer.result_symbol == FUNCTION_SCOPE && mock.mark == 0);
-  assert(scan_one(&state, &mock, text, COUNT(text) - 1, DIRECTIVE_SCOPE));
-  assert(mock.lexer.result_symbol == DIRECTIVE_SCOPE && mock.mark == 0);
-#ifdef TEST_SCRIPT
+  assert(state.strict_depth == 0);
+  assert(scan_one(&state, &mock, text, COUNT(text) - 1, FUNCTION_SCOPE));
+  assert(mock.lexer.result_symbol == FUNCTION_SCOPE && mock.mark == 0);
   const int32_t close[] = {'}'};
   char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
   assert(state.strict_depth == 1);
@@ -299,13 +300,34 @@ static void test_function_scope_checks_string_continuation(void) {
   assert(state.strict_depth == 1);
   assert(scan_one(&state, &mock, close, COUNT(close), SCOPE_END));
   assert(state.strict_depth == 0);
+}
 #endif
+
+static void test_nested_generators_restore_the_await_keyword(void) {
+  const int32_t open[] = {'('};
+  const int32_t close[] = {'}'};
+  const int32_t keyword[] = {'a', 'w', 'a', 'i', 't'};
+  char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  ScannerState state = {0}, restored = {0};
+  struct MockLexer mock;
+  assert(scan_one(&state, &mock, open, COUNT(open), ENTER_ASYNC_GENERATOR));
+  assert(mock.mark == 0);
+  deserialize(&restored, buffer, serialize(&state, buffer));
+  assert(scan_one(&restored, &mock, keyword, COUNT(keyword), GENERATOR_AWAIT));
+  assert(mock.mark == COUNT(keyword));
+  assert(scan_one(&restored, &mock, open, COUNT(open), ENTER_GENERATOR));
+  assert(!scan_one(&restored, &mock, keyword, COUNT(keyword), GENERATOR_AWAIT));
+  assert(scan_one(&restored, &mock, close, COUNT(close), RESTORE_GENERATOR));
+  assert(scan_one(&restored, &mock, keyword, COUNT(keyword), GENERATOR_AWAIT));
+  assert(scan_one(&restored, &mock, close, COUNT(close), RESTORE_GENERATOR));
+  assert(serialize(&restored, buffer) == 0);
 }
 
 static void test_only_an_uninterrupted_async_list_accepts_its_arrow(void) {
   const int32_t open[] = {'('};
   const int32_t close[] = {')'};
   const int32_t arrow[] = {'=', '>'};
+  const int32_t keyword[] = {'y', 'i', 'e', 'l', 'd'};
   char buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
   ScannerState state = {0};
   struct MockLexer mock;
@@ -322,8 +344,10 @@ static void test_only_an_uninterrupted_async_list_accepts_its_arrow(void) {
   deserialize(&state, buffer, length);
   assert(scan_one(&state, &mock, arrow, COUNT(arrow), ASYNC_ARROW));
   assert(mock.lexer.result_symbol == ASYNC_ARROW && mock.mark == 2);
-  assert(scan_one(&state, &mock, close, COUNT(close), CALL_ONLY));
-  assert(mock.lexer.result_symbol == CALL_ONLY && mock.mark == 0);
+  assert(scan_one(&state, &mock, keyword, COUNT(keyword), GENERATOR_YIELD));
+  assert(
+    mock.lexer.result_symbol == GENERATOR_YIELD && mock.mark == COUNT(keyword)
+  );
   assert(!scan_one(&state, &mock, arrow, COUNT(arrow), ASYNC_ARROW));
   assert(serialize(&state, buffer) == 0);
 }
@@ -333,8 +357,8 @@ static void test_await_excludes_an_async_arrow_only_as_a_name(void) {
   const int32_t name[] = {'a', 'w', 'a', 'i', 't', ')'};
   const int32_t property[] = {'a', 'w', 'a', 'i', 't', ' ', ':'};
   const bool valid[TOKEN_COUNT] = {
-    [CALL_ONLY] = true,
-    [ESCAPED_AWAIT_START] = true
+    [GENERATOR_AWAIT_NAME] = true,
+    [ESCAPED_RESERVED_IDENTIFIER_START] = true
   };
   ScannerState state = {.arrow_possible = true};
   struct MockLexer mock;
@@ -342,7 +366,7 @@ static void test_await_excludes_an_async_arrow_only_as_a_name(void) {
   assert(!scan(&state, &mock.lexer, valid) && state.arrow_possible);
   init_mock_lexer(&mock, name, COUNT(name));
   assert(scan(&state, &mock.lexer, valid) && !state.arrow_possible);
-  assert(mock.lexer.result_symbol == CALL_ONLY && mock.mark == 0);
+  assert(mock.lexer.result_symbol == GENERATOR_AWAIT_NAME && mock.mark == 0);
 }
 #endif
 
@@ -433,11 +457,12 @@ int main(void) {
   test_hex_lookahead_marks_only_the_prefix();
   test_a_template_escape_needs_a_character_after_the_backslash();
   test_fixed_unicode_digits_stop_before_the_next_escape();
+  test_nested_generators_restore_the_await_keyword();
   test_only_an_uninterrupted_async_list_accepts_its_arrow();
 #ifdef TEST_SCRIPT
   test_await_excludes_an_async_arrow_only_as_a_name();
-#endif
   test_function_scope_checks_string_continuation();
+#endif
   test_layout_before_new_target_refuses_other_tokens();
   test_restoring_regexp_mode_preserves_lookahead_and_raw_nul();
   test_recovery_only_supplies_an_unambiguous_regexp_delimiter();

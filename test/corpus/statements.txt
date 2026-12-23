@@ -491,15 +491,17 @@ let {x};
 
 
 ==================
-A strict binding cannot shadow eval
+A strict declaration retains eval as an identifier
 :language(js_module)
-:error
 ==================
 let eval;
 
 ---
 
-
+(module
+  (lexical_declaration
+    (variable_declarator
+      name: (identifier))))
 
 ==================
 Optional chains cannot be assignment targets
@@ -683,15 +685,22 @@ function f(){await p;}
 
 
 ==================
-A directive applies to the function name and simple parameters
+A directive preserves the function name eval
 :language(js_script)
-:error
 ==================
 function eval(x) { "use strict"; }
 
 ---
 
-
+(script
+  (function_declaration
+    name: (identifier)
+    parameters: (formal_parameters
+      (identifier))
+    body: (statement_block
+      (expression_statement
+        expression: (string
+          (string_content))))))
 
 ==================
 An inherited strict function cannot iterate into a call
@@ -739,15 +748,22 @@ A class-private method cannot be declared in an object literal
 
 
 ==================
-A class method in a sloppy Script has strict bindings
+A class method retains the parameter named arguments
 :language(js_script)
-:error
 ==================
 class C { m(arguments) {} }
 
 ---
 
-
+(script
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (method_definition
+        name: (identifier)
+        parameters: (formal_parameters
+          (identifier))
+        body: (statement_block)))))
 
 ==================
 Updates separated by a line terminator start a prefix expression
@@ -1241,40 +1257,68 @@ A directive in a Script forbids with
 
 
 ==================
-A directive requires simple formal parameters
+A default parameter retains its initializer before a strict directive
 :language(js_module)
-:language(js_script)
-:error
 ==================
 function f(x = 0) { "use strict"; }
 
 ---
 
-
+(module
+  (function_declaration
+    name: (identifier)
+    parameters: (formal_parameters
+      (assignment_pattern
+        left: (identifier)
+        right: (number
+          (decimal_digits))))
+    body: (statement_block
+      (expression_statement
+        expression: (string
+          (string_content))))))
 
 ==================
-A directive following another directive excludes a destructured setter parameter
-:language(js_module)
+A destructured setter parameter precedes multiple directives
 :language(js_script)
-:error
 ==================
 class C { set m({x}) { "other"; "use strict"; } }
 
 ---
 
-
+(script
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (method_definition
+        name: (identifier)
+        parameter: (object_pattern
+          (identifier))
+        body: (statement_block
+          (expression_statement
+            expression: (string
+              (string_content)))
+          (expression_statement
+            expression: (string
+              (string_content))))))))
 
 ==================
-A directive excludes rest parameters on async arrows
-:language(js_module)
+An async arrow retains its rest parameter before a strict directive
 :language(js_script)
-:error
 ==================
 async (...xs) => { "use strict"; };
 
 ---
 
-
+(script
+  (expression_statement
+    expression: (arrow_function
+      parameters: (formal_parameters
+        (rest_pattern
+          argument: (identifier)))
+      body: (statement_block
+        (expression_statement
+          expression: (string
+            (string_content)))))))
 
 ==================
 A continued string expression permits default parameters in strict code

@@ -36,7 +36,7 @@
     }
   ],
   "metadata": {
-    "version": "0.6.1",
+    "version": "0.7.0",
     "description": "Tree-sitter grammars for JavaScript.",
     "license": "MIT",
     "links": {

@@ -1,5 +1,5 @@
 NAME := tree-sitter-javascript
-VERSION := 0.7.0
+VERSION := 0.8.0
 DESCRIPTION := Tree-sitter grammars for JavaScript.
 HOMEPAGE_URL := https://github.com/konomanoasa/tree-sitter-javascript
 

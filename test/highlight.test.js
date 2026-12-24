@@ -70,19 +70,26 @@ for (const [goal, language] of Object.entries({ js_module, js_script })) {
     );
   });
 
-  test(`${goal}: a bare backslash has no escape role outside a regular expression`, () => {
+  test(`${goal}: tokens without their owner keep only the capture that every owner shares`, () => {
     const parser = createParser(language);
     const query = new Parser.Query(language, language.HIGHLIGHTS_QUERY);
-    for (const [source, expected] of [
-      ["\\", ""],
-      ["/\\n/;", "string.escape"],
-      ["/\\d/;", "character.special"],
-    ]) {
-      const captures = query.captures(parser.parse(source).rootNode);
-      const backslash = captures.findLast(({ node }) =>
-        node.text.startsWith("\\"),
-      );
-      assert.equal(backslash?.name ?? "", expected, source);
+    for (const [source, expected] of Object.entries({
+      "\\": [],
+      "x ? y :": ["x variable", "y variable"],
+      "1e": ["1 number", "e number"],
+      "x.": ["x variable"],
+      "x in": ["x variable"],
+      "x = {": ["x variable"],
+      "`a${x": ["` punctuation.delimiter", "a string", "x variable"],
+      "/\\p": ["\\p character.special"],
+    })) {
+      const roles = new Map();
+      for (const { name, node } of query.captures(
+        parser.parse(source).rootNode,
+      )) {
+        roles.set(node.startIndex, `${node.text} ${name}`);
+      }
+      assert.deepEqual([...roles.values()], expected, source);
     }
   });
 
@@ -90,7 +97,7 @@ for (const [goal, language] of Object.entries({ js_module, js_script })) {
     const parser = createParser(language);
     const query = new Parser.Query(language, language.HIGHLIGHTS_QUERY);
     for (const flags of ["", "u", "v"]) {
-      const root = parser.parse(`/(?<😀>a)\\1{2}?/${flags};`).rootNode;
+      const root = parser.parse(`/(?<𝒜>a)\\1{2}?/${flags};`).rootNode;
       assert.deepEqual(
         query
           .captures(root)
@@ -344,6 +351,29 @@ test("The CLI highlights Module and Script source by leaf with the selected scop
       ["+?", "operator"],
       ["/", "punctuation.delimiter"],
       ["v", "keyword.modifier"],
+      [";", "punctuation.delimiter"],
+    ],
+    [
+      ["x", "variable"],
+      ["?", "operator"],
+      ["{", "punctuation.bracket"],
+      ["y", "property"],
+      [":", "punctuation.delimiter"],
+      ["1", "number"],
+      ["}", "punctuation.bracket"],
+      [":", "operator"],
+      ["/", "punctuation.delimiter"],
+      ["(", "punctuation.bracket"],
+      ["?", "punctuation.special"],
+      ["i", "keyword.modifier"],
+      ["-", "operator"],
+      [":", "punctuation.delimiter"],
+      ["\\n", "string.escape"],
+      ["\\d", "character.special"],
+      [")", "punctuation.bracket"],
+      ["=", "string.regexp"],
+      ["?", "operator"],
+      ["/", "punctuation.delimiter"],
       [";", "punctuation.delimiter"],
     ],
     [

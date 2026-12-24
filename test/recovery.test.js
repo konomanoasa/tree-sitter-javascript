@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { test } from "node:test";
 import { js_module, js_script } from "../bindings/node/index.js";
-import { createTreeSitter } from "../scripts/tree-sitter.js";
+import {
+  buildParser,
+  createTreeSitter,
+  grammars,
+} from "../scripts/tree-sitter.js";
 import { snapshot } from "./support/cst.js";
 import { createParser, replace } from "./support/parser.js";
 
@@ -11,18 +13,208 @@ const before = "const before = 0;";
 const after = "const after = 1;";
 const both = [before, after];
 
-function assertDeclarations(root, goal, declarations) {
-  if (declarations.length) assert.equal(root.type, goal);
-  for (const source of declarations) {
-    assert.ok(
-      root.namedChildren.some(
-        (node) =>
-          node.type === "lexical_declaration" &&
-          !node.hasError &&
-          node.text === source,
-      ),
-      source,
+function damagedCases(goal) {
+  const open = "(".repeat(21);
+  const nested = `${open}value${")".repeat(21)};`;
+  return [
+    {
+      name: "a missing right operand before a block close preserves both declarations",
+      statement: "if (ok) { x = a + b }",
+      remove: "+ b",
+      insert: "+",
+      kept: both,
+    },
+    {
+      name: "a missing class body opener before a private field preserves both declarations",
+      statement: "class C extends B { static #p = 1; }",
+      remove: "B { ",
+      insert: "B ",
+      kept: both,
+    },
+    {
+      name: "a missing closing parenthesis after two for-loop semicolons preserves both declarations",
+      statement: "function f() { for (;;) ; }",
+      remove: "(;;)",
+      insert: "(;;",
+      kept: both,
+    },
+    {
+      name: "a yield without an operand before in preserves the declarations around a strict generator",
+      statement: 'function* g() { "use strict"; for (var k in obj) {} }',
+      remove: "k in",
+      insert: "k = yield in",
+      kept: both,
+    },
+    ...["", "u"].map((flags) => ({
+      name: `a missing group close in /()/${flags} preserves both declarations`,
+      statement: `const r = /()/${flags};`,
+      remove: "()/",
+      insert: "(/",
+      kept: both,
+    })),
+    {
+      name: "a missing group name in a reference shows and preserves both declarations",
+      statement: "const r = /(?<n>a)\\k<n>/u;",
+      remove: "k<n>",
+      insert: "k<>",
+      kept: both,
+    },
+    {
+      name: "a missing property name shows and preserves both declarations",
+      statement: "const r = /\\p{L}/u;",
+      remove: "{L}",
+      insert: "{}",
+      kept: both,
+    },
+    {
+      name: "an update of a call in strict code shows and preserves both declarations",
+      statement: 'function f() { "use strict"; g(); }',
+      remove: "g();",
+      insert: "g()++;",
+      kept: both,
+    },
+    {
+      name: "an optional chain after new without arguments shows and preserves both declarations",
+      statement: "new o();",
+      remove: "o()",
+      insert: "o?.()",
+      kept: both,
+    },
+    {
+      name: "a missing class and regexp close before a line break preserves both declarations",
+      statement: "const r = /[/[/[]/;",
+      remove: "[]/;",
+      insert: "[;",
+      kept: both,
+    },
+    {
+      name: "a missing group close after a class containing a slash damages the root",
+      statement: "const r = /([a/b])/;",
+      remove: "])/",
+      insert: "]/",
+      kept: [],
+    },
+    {
+      name: "an invalid if condition preserves both declarations",
+      statement: "if (ok) { run(); }",
+      remove: "ok",
+      insert: "@",
+      kept: both,
+    },
+    {
+      name: "a missing block close after an if condition preserves the preceding declaration",
+      statement: "if (ok) { run(); }",
+      remove: "run(); }",
+      insert: "run();",
+      kept: [before],
+    },
+    {
+      name: "an unclosed function declaration preserves the preceding declaration",
+      statement: "function f() {}",
+      remove: "{}",
+      insert: "{",
+      kept: [before],
+    },
+    {
+      name: "an unclosed block in an unclosed function preserves the preceding declaration",
+      statement: "function f() { if (ok) { run(); } }",
+      remove: "run(); } }",
+      insert: "run();",
+      kept: [before],
+    },
+    {
+      name: "an invalid character before a function body close preserves both declarations",
+      statement: "function f() { a; }",
+      remove: "a;",
+      insert: "a @",
+      kept: both,
+    },
+    {
+      name: "a missing function body close before the end of an argument list preserves both declarations",
+      statement: "f(function () { g(); });",
+      remove: "g(); }",
+      insert: "g();",
+      kept: both,
+    },
+    {
+      name: "a missing generator parameter close preserves both declarations",
+      statement: "const a = async function* (x = y) { await x; };",
+      remove: "= y)",
+      insert: "= y",
+      kept: both,
+    },
+    {
+      name: "a return outside functions preserves both declarations",
+      statement: "x = y;",
+      remove: "x",
+      insert: "return x",
+      kept: both,
+    },
+    {
+      name: "a missing generator body close before an immediate call preserves both declarations",
+      statement: "const a = (function* () {yield 1;})()",
+      remove: "})()",
+      insert: ")()",
+      kept: both,
+    },
+    {
+      name: "a missing quote before a line break preserves the preceding declaration",
+      statement: "const s = 'text';",
+      remove: "text';",
+      insert: "text",
+      kept: [before],
+    },
+    {
+      name: "a missing substitution close preserves the preceding declaration",
+      statement: `const t = \`x\${a} tail\`;`,
+      remove: "a} tail",
+      insert: "a tail",
+      kept: [before],
+    },
+    {
+      name: "a missing value and closes in deeply nested parentheses damage the root",
+      statement: nested,
+      remove: nested,
+      insert: open,
+      kept: [],
+    },
+    ...(goal === "module"
+      ? [
+          {
+            name: "an invalid export specifier preserves both declarations",
+            statement: "export {x, y};",
+            remove: "y",
+            insert: "@",
+            kept: both,
+          },
+        ]
+      : []),
+  ];
+}
+
+function fixture({ statement, remove, insert }) {
+  const source = [before, statement, after].join("\n");
+  return {
+    source,
+    damaged: source.replace(remove, insert),
+    change: `${source.indexOf(remove)} ${remove.length} ${insert}`,
+  };
+}
+
+function assertKept(result, goal, damaged, kept) {
+  assert.ifError(result.error);
+  assert.equal(result.status, 1, result.stderr);
+  const [tree] = result.stdout.trim().split(/\r?\nstdin\b/);
+  const [root, ...children] = tree.split(/\r?\n {2}(?=\()/);
+  assert.ok(root.startsWith(kept.length ? `(${goal} ` : "(ERROR "), root);
+  for (const declaration of kept) {
+    const row = damaged.split("\n").indexOf(declaration);
+    const range = `[${row}, 0] - [${row}, ${declaration.length}]`;
+    const child = children.find((text) =>
+      text.startsWith(`(lexical_declaration ${range}`),
     );
+    assert.ok(child, declaration);
+    assert.doesNotMatch(child, /\((?:ERROR|MISSING)\b/);
   }
 }
 
@@ -30,187 +222,51 @@ for (const [goal, language] of Object.entries({
   module: js_module,
   script: js_script,
 })) {
-  const open = "(".repeat(21);
-  const nested = `${open}value${")".repeat(21)};`;
-  const cases = [
-    {
-      name: "a missing right operand before a block close preserves both declarations",
-      statement: "if (ok) { x = a + b }",
-      edit: ["+ b", "+"],
-      error: true,
-      kept: both,
-    },
-    {
-      name: "restoring the class body opener before a private field restores the following declaration",
-      statement: "class C extends B { static #p = 1; }",
-      edit: ["B { ", "B "],
-      error: true,
-      kept: [before],
-    },
-    {
-      name: "a missing closing parenthesis after two for-loop semicolons preserves both declarations",
-      statement: "function f() { for (;;) ; }",
-      edit: ["(;;)", "(;;"],
-      error: true,
-      kept: both,
-    },
-    {
-      name: "adding and removing a yield initializer in a for-in head",
-      statement: "function* g() { for (var k in obj) {} }",
-      edit: ["k in", "k = yield in"],
-      error: goal === "module",
-      kept: goal === "module" ? [before] : both,
-    },
-    ...(goal === "script"
-      ? [
-          {
-            name: "a strict generator recovers after removing its for-in initializer",
-            statement: 'function* g() { "use strict"; for (var k in obj) {} }',
-            edit: ["k in", "k = yield in"],
-            error: true,
-            kept: [before],
-          },
-        ]
-      : []),
-    ...["", "u"].map((flags) => ({
-      name: `a missing group close in /()/${flags} preserves both declarations`,
-      statement: `const r = /()/${flags};`,
-      edit: ["()/", "(/"],
-      error: true,
-      kept: both,
-    })),
-    {
-      name: "a missing class and regexp close before a line break preserves both declarations",
-      statement: "const r = /[/[/[]/;",
-      edit: ["[]/;", "[;"],
-      error: true,
-      kept: both,
-    },
-    {
-      name: "repairing a group around a class containing a slash restores both declarations",
-      statement: "const r = /([a/b])/;",
-      edit: ["])/", "]/"],
-      error: true,
-      kept: [],
-    },
-    {
-      name: "repairing an invalid if condition restores both declarations",
-      statement: "if (ok) { run(); }",
-      edit: ["ok", "@"],
-      error: true,
-      kept: goal === "module" ? both : [before],
-    },
-    {
-      name: "a missing block close after an if condition preserves the preceding declaration",
-      statement: "if (ok) { run(); }",
-      edit: ["run(); }", "run();"],
-      error: true,
-      kept: [before],
-    },
-    {
-      name: "an unclosed function declaration preserves the preceding declaration",
-      statement: "function f() {}",
-      edit: ["{}", "{"],
-      error: true,
-      kept: [before],
-    },
-    {
-      name: "a missing generator body close before an immediate call preserves both declarations",
-      statement: "const a = (function* () {yield 1;})()",
-      edit: ["})()", ")()"],
-      error: true,
-      kept: both,
-    },
-    {
-      name: "restoring a quote before a line break restores the following declaration",
-      statement: "const s = 'text';",
-      edit: ["text';", "text"],
-      error: true,
-      kept: [before],
-    },
-    {
-      name: "restoring a substitution close returns the following declaration to the root",
-      statement: `const t = \`x\${a} tail\`;`,
-      edit: ["a} tail", "a tail"],
-      error: true,
-      kept: [before],
-    },
-    {
-      name: "completing deeply nested parentheses restores both declarations",
-      statement: nested,
-      edit: [nested, open],
-      error: true,
-      kept: [],
-    },
-  ];
-  for (const {
-    name,
-    statement,
-    edit: [original, changed],
-    error,
-    kept,
-  } of cases) {
-    test(`${goal}: ${name}`, () => {
-      const parser = createParser(language);
-      const reference = createParser(language);
-      const initial = [before, statement, after].join("\n");
-      let tree = parser.parse(initial);
-      assert.equal(tree.rootNode.hasError, false);
-      const broken = replace(tree, initial, original, changed);
-      tree = parser.parse(broken, tree);
-      const fresh = reference.parse(broken);
-      for (const root of [fresh.rootNode, tree.rootNode]) {
-        assert.equal(root.hasError, error);
-        assertDeclarations(root, goal, kept);
-      }
-      if (!error)
-        assert.deepEqual(snapshot(tree.rootNode), snapshot(fresh.rootNode));
+  const cases = damagedCases(goal);
 
-      const repaired = replace(tree, broken, changed, original);
-      assert.equal(repaired, initial);
-      tree = parser.parse(repaired, tree);
-      assert.equal(tree.rootNode.hasError, false);
-      assertDeclarations(tree.rootNode, goal, both);
-      assert.deepEqual(
-        snapshot(tree.rootNode),
-        snapshot(reference.parse(repaired).rootNode),
-      );
-    });
-  }
-}
-
-for (const [goal, statement] of [
-  ["module", "export {x, @};"],
-  ...["module", "script"].map((goal) => [
-    goal,
-    "class C extends B static #p = 1; }",
-  ]),
-]) {
-  test(`${goal}: the CLI preserves both declarations around ${statement}`, () => {
+  test(`${goal}: the CLI keeps declarations in fresh and incremental parses`, async (t) => {
     using runner = createTreeSitter();
-    const input = join(runner.directory, `${goal}.js`);
-    const query = join(runner.directory, "declarations.scm");
-    writeFileSync(input, [before, statement, after].join("\n"));
-    writeFileSync(
-      query,
-      `(${goal} (lexical_declaration (variable_declarator name: (identifier) @name)))`,
-    );
-    const result = runner.run([
-      "query",
-      "--scope",
-      goal === "module" ? "source.js" : "source.js.script",
-      "--captures",
-      query,
-      input,
-    ]);
-    assert.ifError(result.error);
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(
-      Array.from(
-        result.stdout.matchAll(/text: `([^`]+)`$/gm),
-        (match) => match[1],
-      ),
-      ["before", "after"],
-    );
+    const grammar = grammars.find(({ name }) => name === `js_${goal}`);
+    assert.ok(grammar);
+    const args = [
+      "parse",
+      "--lib-path",
+      buildParser(runner, grammar),
+      "--lang-name",
+      grammar.name,
+    ];
+    for (const entry of cases) {
+      await t.test(entry.name, () => {
+        const { source, damaged, change } = fixture(entry);
+        for (const result of [
+          runner.run(args, { input: damaged }),
+          runner.run([...args, "--edits", change], { input: source }),
+        ])
+          assertKept(result, goal, damaged, entry.kept);
+      });
+    }
+  });
+
+  test(`${goal}: damaged sources parse alike again and their repair restores the original tree`, () => {
+    for (const entry of cases) {
+      const { remove, insert } = entry;
+      const { source, damaged } = fixture(entry);
+      const parser = createParser(language);
+      let tree = parser.parse(source);
+      assert.equal(tree.rootNode.hasError, false, source);
+      const expected = snapshot(tree.rootNode);
+      assert.equal(replace(tree, source, remove, insert), damaged);
+      tree = parser.parse(damaged, tree);
+      const fresh = parser.parse(damaged).rootNode;
+      assert.equal(fresh.hasError, true, damaged);
+      assert.deepEqual(
+        snapshot(parser.parse(damaged).rootNode),
+        snapshot(fresh),
+        damaged,
+      );
+      assert.equal(replace(tree, damaged, insert, remove), source);
+      tree = parser.parse(source, tree);
+      assert.deepEqual(snapshot(tree.rootNode), expected, source);
+    }
   });
 }

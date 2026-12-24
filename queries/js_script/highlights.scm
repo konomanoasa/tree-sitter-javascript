@@ -1,2 +1,3 @@
-(with_statement
-  "with" @keyword)
+"with" @keyword
+
+"default" @keyword.conditional

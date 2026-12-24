@@ -160,6 +160,38 @@ const cases = [
     ],
   },
   {
+    name: "A changed token after a comment moves the end of the statement before the layout",
+    initial: "a => b /* one */ => value\nx = y\n// two\n/= z",
+    edits: [
+      ["value", "{}", false],
+      ["=> {}", ", value", false],
+      ["z", "w", false],
+      ["/= w", "", false],
+    ],
+  },
+  {
+    name: "A changed right operand keeps instanceof on the next line in its expression",
+    initial: "x = a in b\ninstanceof y",
+    edits: [
+      ["y", "z", false],
+      ["in b", "< b", false],
+      ["z", "y", false],
+    ],
+  },
+  {
+    name: "The token after comments decides whether the statement before them ends",
+    initial: "x = -a // one\n/* two */\nb;\ndo c; while (d) /* three */ e",
+    edits: [
+      ["\nb;", "\n(b);", false],
+      ["(b)", "[b]", false],
+      ["[b]", "b", false],
+      ["// one\n/* two */\n", "/* two */ - /* one\n*/", false],
+      [" - ", " ", false],
+      ["*/ e", "*/; e", false],
+      ["*/; e", "*/ e", false],
+    ],
+  },
+  {
     name: "A line break before a complete statement stays its end when a string is closed",
     initial: "x = `t`\n* ''\n/* note\n */ w",
     edits: [

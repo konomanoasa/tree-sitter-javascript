@@ -62,7 +62,7 @@ for (const [goal, language] of Object.entries({ js_module, js_script })) {
   test(`${goal} regular expression flags preserve the pattern body, supplementary identifier and lazy modifier`, () => {
     const parser = createParser(language);
     for (const flags of ["", "u", "v", "gg", "uu", "vv"]) {
-      const root = parser.parse(`/(?<😀>a)\\1{2}?/${flags};`).rootNode;
+      const root = parser.parse(`/(?<𝒜>a)\\1{2}?/${flags};`).rootNode;
       assert.equal(root.hasError, false);
       const [literal] = root.descendantsOfType("regex_literal");
       assert.equal(
@@ -76,13 +76,48 @@ for (const [goal, language] of Object.entries({ js_module, js_script })) {
       );
       assert.equal(
         pattern.descendantsOfType("regex_identifier_text")[0].text,
-        "😀",
+        "𝒜",
       );
       const [quantifier] = pattern.descendantsOfType("regex_quantifier");
       assert.equal(quantifier.childForFieldName("modifier")?.text, "?");
     }
   });
+
+  test(`${goal} a group name takes any surrogate pair only without the u and v flags`, () => {
+    const parser = createParser(language);
+    for (const [source, valid] of Object.entries({
+      "/(?<😀>a)\\k<😀>/;": true,
+      "/(?<a😀>a)/;": true,
+      "/(?<😀>a)/u;": false,
+      "/(?<a😀>a)/v;": false,
+      "/(?<a>a)\\k<a😀>/u;": false,
+    }))
+      assert.equal(parser.parse(source).rootNode.hasError, !valid, source);
+  });
 }
+
+test("Script starts strict code only after a string that the next line does not continue", () => {
+  const parser = createParser(js_script);
+  for (const [next, strict] of [
+    ["+ x", false],
+    ["- x", false],
+    ["* x", false],
+    ["/ x", false],
+    ["in x", false],
+    ["instanceof x", false],
+    ["(x)", false],
+    ["[x]", false],
+    ["`x`", false],
+    ["?.x", false],
+    ["x", true],
+    ["++x", true],
+    ["!x", true],
+    ["{}", true],
+  ]) {
+    const source = `"use strict"\n${next}\nwith (a) b;`;
+    assert.equal(parser.parse(source).rootNode.hasError, strict, source);
+  }
+});
 
 test("Script restores await as a call or an operator across nested generator methods", () => {
   const parser = createParser(js_script);

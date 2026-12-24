@@ -123,7 +123,7 @@ x = 08 y = 00 ;
 ---
 
 0:0  - 0:18   script
-0:0  - 0:9      expression_statement
+0:0  - 0:6      expression_statement
 0:0  - 0:6        expression: assignment_expression
 0:0  - 0:1          left: identifier `x`
 0:2  - 0:3          "="

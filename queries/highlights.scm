@@ -47,15 +47,11 @@
   ")"
   "["
   "]"
-  "{"
-  "}"
 ] @punctuation.bracket
 
 [
   ","
-  ":"
   ";"
-  "."
 ] @punctuation.delimiter
 
 [
@@ -72,30 +68,23 @@
   "**"
   "**="
   "*="
-  "+"
   "++"
   "+="
-  "-"
   "--"
   "-="
   "..."
-  "/"
   "/="
-  "<"
   "<<"
   "<<="
   "<="
-  "="
   "=="
   "==="
   "=>"
-  ">"
   ">="
   ">>"
   ">>="
   ">>>"
   ">>>="
-  "?"
   "?."
   "??"
   "??="
@@ -123,7 +112,6 @@
   "else"
   "switch"
   "case"
-  "default"
 ] @keyword.conditional
 
 [
@@ -163,7 +151,6 @@
 ] @keyword.coroutine
 
 [
-  "in"
   "instanceof"
   "typeof"
   "delete"
@@ -171,11 +158,98 @@
   "new"
 ] @keyword.operator
 
+"target" @variable.member
+
 (for_in_statement
   "in" @keyword.repeat)
 
-(meta_property
-  "target" @variable.member)
+(binary_expression
+  "in" @keyword.operator)
+
+[
+  (binary_expression
+    [
+      "+"
+      "-"
+      "/"
+      "<"
+      ">"
+    ] @operator)
+  (unary_expression
+    [
+      "+"
+      "-"
+    ] @operator)
+  (conditional_expression
+    [
+      "?"
+      ":"
+    ] @operator)
+  (assignment_expression
+    "=" @operator)
+  (assignment_pattern
+    "=" @operator)
+  (assignment_default
+    "=" @operator)
+  (shorthand_assignment_pattern
+    "=" @operator)
+  (variable_declarator
+    "=" @operator)
+  (class_field
+    "=" @operator)
+]
+
+[
+  (member_expression
+    "." @punctuation.delimiter)
+  (meta_property
+    "." @punctuation.delimiter)
+  (property
+    ":" @punctuation.delimiter)
+  (pair_pattern
+    ":" @punctuation.delimiter)
+  (assignment_pair
+    ":" @punctuation.delimiter)
+  (labelled_statement
+    ":" @punctuation.delimiter)
+  (switch_case
+    ":" @punctuation.delimiter)
+  (switch_default
+    ":" @punctuation.delimiter)
+]
+
+[
+  (statement_block
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+  (switch_statement
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+  (class_body
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+  (object
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+  (object_pattern
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+  (assignment_object_pattern
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+]
 
 (template_substitution
   [
@@ -208,6 +282,10 @@
   "0O"
   "0x"
   "0X"
+  "_"
+  "e"
+  "E"
+  "n"
   (binary_digits
     !group)
   (octal_digits
@@ -220,25 +298,13 @@
 ] @number
 
 [
-  (binary_digits
-    "_" @number)
-  (octal_digits
-    "_" @number)
-  (decimal_digits
-    "_" @number)
-  (hex_digits
-    "_" @number)
   (number
     "." @number)
   (exponent_part
     [
-      "e"
-      "E"
       "+"
       "-"
     ] @number)
-  (bigint
-    "n" @number)
 ]
 
 [
@@ -543,14 +609,75 @@
     ">"
   ] @punctuation.bracket)
 
-(regex_assertion
-  "$" @operator)
-
 [
-  "\\b"
   "\\B"
   "<!"
 ] @operator
+
+[
+  (regex_assertion
+    [
+      "$"
+      "\\b"
+      "="
+    ] @operator)
+  (regex_quantifiable_assertion
+    "=" @operator)
+  (regex_quantifier_prefix
+    [
+      "+"
+      "?"
+    ] @operator)
+  (regex_quantifier
+    "?" @operator)
+  (regex_atom
+    "-" @operator)
+  (regex_extended_atom
+    "-" @operator)
+  (regex_nonempty_class_ranges
+    "-" @operator)
+  (regex_nonempty_class_ranges_no_dash
+    "-" @operator)
+  (regex_class_set_range
+    "-" @operator)
+]
+
+[
+  (regex_atom
+    ":" @punctuation.delimiter)
+  (regex_extended_atom
+    ":" @punctuation.delimiter)
+  (regex_unicode_property_value_expression
+    "=" @punctuation.delimiter)
+]
+
+[
+  (regex_quantifier_prefix
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+  (regex_invalid_braced_quantifier
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+  (regex_character_class_escape
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+  (regex_reg_exp_unicode_escape_sequence
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+  (regex_class_string_disjunction
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+]
 
 [
   (regex_atom
@@ -577,14 +704,13 @@
 
 (regex_identifier_text) @label
 
-(regex_unicode_property_value_expression
-  "=" @punctuation.delimiter)
-
 [
   "\\u"
   "\\x"
   "\\c"
   "\\0"
+  "\\-"
+  "\\/"
   (regex_ascii_letter)
   (regex_control_escape)
   (regex_hex_digits)
@@ -600,16 +726,10 @@
   "\\" @string.escape)
 
 (regex_class_escape
-  [
-    "\\b"
-    "\\-"
-  ] @string.escape)
+  "\\b" @string.escape)
 
 (regex_class_set_character
   "\\b" @string.escape)
-
-(regex_identity_escape
-  "\\/" @string.escape)
 
 (regex_extended_atom
   "\\" @string.regexp)
@@ -628,13 +748,9 @@
 ((regex_character_class_escape) @character.special
   (#any-of? @character.special "\\d" "\\D" "\\s" "\\S" "\\w" "\\W"))
 
-(regex_character_class_escape
-  [
-    "\\p"
-    "\\P"
-  ] @character.special)
-
 [
+  "\\p"
+  "\\P"
   (regex_unicode_property_name)
   (regex_unicode_property_value)
   (regex_lone_unicode_property_name_or_value)

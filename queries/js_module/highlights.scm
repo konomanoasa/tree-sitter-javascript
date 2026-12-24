@@ -8,6 +8,30 @@
 (export_declaration
   "default" @keyword.import)
 
+(switch_default
+  "default" @keyword.conditional)
+
+[
+  (named_imports
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+  (named_exports
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+  (import_attributes
+    [
+      "{"
+      "}"
+    ] @punctuation.bracket)
+]
+
+(import_attribute
+  ":" @punctuation.delimiter)
+
 [
   (namespace_import
     alias: [
@@ -38,5 +62,4 @@
       (string_content) @property)
   ])
 
-(meta_property
-  "meta" @variable.member)
+"meta" @variable.member

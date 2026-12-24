@@ -46,12 +46,70 @@ b*/ x}
     name: (identifier)
     parameters: (formal_parameters)
     body: (statement_block
-      (return_statement
-        (comment
-          (comment_marker)
-          (comment_text)))
+      (return_statement)
+      (comment
+        (comment_marker)
+        (comment_text))
       (expression_statement
         expression: (identifier)))))
+
+==================
+A statement without a semicolon leaves the comments after it to its parent
+:language(js_module)
+:cst
+==================
+let a = b // one
+/* two */
+class C { d /* three */
+e }
+do f; while (g) /* four */
+h
+
+---
+
+0:0  - 6:0    module
+0:0  - 0:9      lexical_declaration
+0:0  - 0:3        "let"
+0:4  - 0:9        variable_declarator
+0:4  - 0:5          name: identifier `a`
+0:6  - 0:7          "="
+0:8  - 0:9          value: identifier `b`
+0:10 - 0:16     comment
+0:10 - 0:12       comment_marker `//`
+0:12 - 0:16       comment_text ` one`
+1:0  - 1:9      comment
+1:0  - 1:2        comment_marker `/*`
+1:2  - 1:7        comment_text ` two `
+1:7  - 1:9        "*/"
+2:0  - 3:3      class_declaration
+2:0  - 2:5        "class"
+2:6  - 2:7        name: identifier `C`
+2:8  - 3:3        body: class_body
+2:8  - 2:9          "{"
+2:10 - 2:11         class_field
+2:10 - 2:11           name: identifier `d`
+2:12 - 2:23         comment
+2:12 - 2:14           comment_marker `/*`
+2:14 - 2:21           comment_text ` three `
+2:21 - 2:23           "*/"
+3:0  - 3:1          class_field
+3:0  - 3:1            name: identifier `e`
+3:2  - 3:3          "}"
+4:0  - 4:15     do_statement
+4:0  - 4:2        "do"
+4:3  - 4:5        body: expression_statement
+4:3  - 4:4          expression: identifier `f`
+4:4  - 4:5          ";"
+4:6  - 4:11       "while"
+4:12 - 4:13       "("
+4:13 - 4:14       condition: identifier `g`
+4:14 - 4:15       ")"
+4:16 - 4:26     comment
+4:16 - 4:18       comment_marker `/*`
+4:18 - 4:24       comment_text ` four `
+4:24 - 4:26       "*/"
+5:0  - 5:1      expression_statement
+5:0  - 5:1        expression: identifier `h`
 
 ==================
 A line terminator after yield permits a following sequence comma

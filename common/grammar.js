@@ -11,6 +11,11 @@ const reservedWords = [
   "yield",
 ].sort();
 
+// Lower immediate token precedence to preserve names, numbers and braces during recovery.
+function immediate(content) {
+  return token.immediate(prec(-1, content));
+}
+
 function boundedWord($, token) {
   return seq(token, $._word_boundary);
 }
@@ -77,13 +82,7 @@ function access($, object) {
 }
 
 function taggedTemplate($, tag) {
-  return seq(
-    field("tag", tag),
-    field(
-      "template",
-      alias($._tagged_template_string, $.public_template_string),
-    ),
-  );
+  return seq(field("tag", tag), field("template", $.tagged_template_string));
 }
 
 function call($, callee, optionalChain) {
@@ -156,61 +155,100 @@ function updateExpression($, script) {
           )
         : argument,
     ),
-    seq(argument, postfix, optional($._closed)),
+    seq(argument, postfix),
     ...(script
-      ? [
+      ? // Recovery can silently insert one _non_strict.
+        [
           seq(
             field("argument", $._call_target),
             postfix,
             $._non_strict,
-            optional($._closed),
+            $._non_strict,
           ),
         ]
       : []),
   );
 }
 
-function addModeRules(target, mode, rules, local, prefix = "") {
+const publicNames = {
+  access_after_call: "member_expression",
+  annex_for_declarator: "variable_declarator",
+  assignment_rest_property: "assignment_rest",
+  async_invoke: "call_expression",
+  bare_binding: "variable_declarator",
+  binary_operation: "binary_expression",
+  boolean_operation: "binary_expression",
+  coalesce: "binary_expression",
+  continued_access: "member_expression",
+  continued_call: "call_expression",
+  escaped_await: "identifier",
+  escaped_identifier: "identifier",
+  escaped_sloppy: "identifier",
+  for_initialized_declarator: "variable_declarator",
+  function_body: "statement_block",
+  initialized_declarator: "variable_declarator",
+  inner_empty_statement: "empty_statement",
+  invoke: "call_expression",
+  labelled_function: "labelled_statement",
+  member_access: "member_expression",
+  new_with_arguments: "new_expression",
+  new_without_arguments: "new_expression",
+  object_method: "method_definition",
+  optional_access: "member_expression",
+  optional_call: "call_expression",
+  parenthesized_call_target: "parenthesized_expression",
+  parenthesized_target: "parenthesized_expression",
+  power: "binary_expression",
+  relational_operation: "binary_expression",
+  shift_operation: "binary_expression",
+  super_access: "member_expression",
+  super_call: "call_expression",
+  tag_call: "tagged_template",
+  tag_member: "tagged_template",
+  tagged_template_string: "template_string",
+};
+
+function withPublicNames(rules) {
   const symbols = ($) =>
-    new Proxy(
-      {},
-      {
-        get(_, name) {
-          if (typeof name !== "string") return undefined;
-          if (name.startsWith("public_")) return $[prefix + name.slice(7)];
-          if (Object.hasOwn(rules, name)) {
-            const symbol = $[local(mode, name)];
-            return name.startsWith("_")
-              ? symbol
-              : alias(symbol, $[prefix + name]);
-          }
-          const [, other, rule] = name.match(/^_(\w+?)__(\w+)$/) ?? [];
-          return $[other ? local(other, rule) : name];
-        },
+    new Proxy($, {
+      get(_, property) {
+        const name = String(property);
+        const plain = name.replace(/^no_in_/, "");
+        const base = publicNames[plain] ?? plain;
+        return base === name ? $[name] : alias($[name], $[base]);
       },
-    );
-  for (const [name, build] of Object.entries(rules)) {
-    const key = local(mode, name);
-    if (!Object.hasOwn(target, key)) target[key] = ($) => build(symbols($));
-  }
+    });
+  return Object.fromEntries(
+    Object.entries(rules).map(([name, build]) => [
+      name,
+      ($) => build(symbols($)),
+    ]),
+  );
 }
 
+// Two _unmatchable tokens prevent recovery from completing a state-sharing alternative.
 const expressions = {
   _expression: ($) => choice($._assignment, $.sequence_expression),
   sequence_expression: ($) =>
     seq($._assignment, repeat1(seq(",", $._assignment))),
-  _assignment: ($) =>
-    choice($._short_circuit, $.conditional_expression, $.assignment_expression),
-  assignment_expression: assignmentExpression,
+  _assignment: ($) => choice($._assignment_without_yield, $.yield_expression),
+  _assignment_without_yield: ($) =>
+    choice(
+      $._short_circuit,
+      $.conditional_expression,
+      $.assignment_expression,
+      $.arrow_function,
+    ),
+  assignment_expression: ($) => assignmentExpression($),
   _assignable: ($) =>
     choice(
       $._binding_identifier,
-      alias($._member_access, $.member_expression),
-      alias($._access_after_call, $.member_expression),
-      alias($._super_access, $.member_expression),
-      alias($._parenthesized_target, $.public_parenthesized_expression),
+      $.member_access,
+      $.access_after_call,
+      $.super_access,
+      $.parenthesized_target,
     ),
-  _parenthesized_target: ($) => seq("(", $._assignable, ")"),
+  parenthesized_target: ($) => seq("(", $._assignable, ")"),
   _assignment_target: ($) =>
     choice(
       $._assignable,
@@ -229,14 +267,8 @@ const expressions = {
   assignment_array_pattern: ($) =>
     patternList("[", $._assignment_element, $.assignment_rest, "]"),
   assignment_object_pattern: ($) =>
-    patternList(
-      "{",
-      $._assignment_property,
-      alias($._assignment_rest_property, $.public_assignment_rest),
-      "}",
-    ),
-  _assignment_rest_property: ($) =>
-    seq("...", field("argument", $._assignable)),
+    patternList("{", $._assignment_property, $.assignment_rest_property, "}"),
+  assignment_rest_property: ($) => seq("...", field("argument", $._assignable)),
   _assignment_property: ($) =>
     choice(
       $._binding_identifier,
@@ -257,45 +289,42 @@ const expressions = {
     ),
   _conditional_consequence: ($) =>
     seq("?", field("consequence", $._assignment), ":"),
-  _short_circuit: ($) =>
-    choice($._logical_or, alias($._coalesce, $.binary_expression)),
-  _coalesce: ($) =>
-    infix(
-      choice($._bitwise_or, alias($._coalesce, $.binary_expression)),
-      "??",
-      $._bitwise_or,
+  _short_circuit: ($) => choice($._logical_or, $.coalesce),
+  coalesce: ($) =>
+    choice(
+      infix(choice($._bitwise_or, $.coalesce), "??", $._bitwise_or),
+      seq(infix($.boolean_operation, "??", $._unmatchable), $._unmatchable),
     ),
-  _logical_or: ($) =>
-    choice($._bitwise_or, alias($._boolean_operation, $.binary_expression)),
-  _boolean_operation: ($) =>
+  _logical_or: ($) => choice($._bitwise_or, $.boolean_operation),
+  boolean_operation: ($) =>
     choice(
       prec.left(1, infix($._logical_or, "||", $._logical_or)),
       prec.left(2, infix($._logical_or, "&&", $._logical_or)),
+      seq(
+        infix($.coalesce, choice("||", "&&"), $._unmatchable),
+        $._unmatchable,
+      ),
     ),
-  _bitwise_or: ($) =>
-    choice($._relational, alias($._binary_operation, $.binary_expression)),
-  _binary_operation: ($) =>
+  _bitwise_or: ($) => choice($._relational, $.binary_operation),
+  binary_operation: ($) =>
     binaryLevels($._bitwise_or, [
       ["|"],
       ["^"],
       ["&"],
       ["==", "!=", "===", "!=="],
     ]),
-  _relational: ($) =>
-    choice($._shift, alias($._relational_operation, $.binary_expression)),
-  _relational_operation: ($) => relationalOperation($),
-  _shift: ($) =>
-    choice($._exponentiation, alias($._shift_operation, $.binary_expression)),
-  _shift_operation: ($) =>
+  _relational: ($) => choice($._shift, $.relational_operation),
+  relational_operation: ($) => relationalOperation($),
+  _shift: ($) => choice($._exponentiation, $.shift_operation),
+  shift_operation: ($) =>
     binaryLevels($._shift, [
       ["<<", ">>", ">>>"],
       [alias($._plus, "+"), alias($._minus, "-")],
       ["*", "/", "%"],
     ]),
-  _exponentiation: ($) =>
-    choice($._unary, alias($._power, $.binary_expression)),
-  _power: ($) => infix($._update, "**", $._exponentiation),
-  _unary: ($) => choice($._update, $.unary_expression),
+  _exponentiation: ($) => choice($._unary, $.power),
+  power: ($) => infix($._update, "**", $._exponentiation),
+  _unary: ($) => choice($._update, $.unary_expression, $.await_expression),
   unary_expression: ($) =>
     seq(
       field(
@@ -312,24 +341,25 @@ const expressions = {
       ),
       field("argument", $._unary),
     ),
+  await_expression: ($) =>
+    seq(alias($._await, "await"), field("argument", $._unary)),
   _update: ($) => choice($._left_hand_side, $.update_expression),
-  update_expression: updateExpression,
-  _new: ($) =>
-    choice($._member, alias($._new_without_arguments, $.new_expression)),
-  _new_without_arguments: ($) => seq("new", field("constructor", $._new)),
+  update_expression: ($) => updateExpression($),
+  _new: ($) => choice($._member, $.new_without_arguments),
+  new_without_arguments: ($) => seq("new", field("constructor", $._new)),
   _member: ($) =>
     choice(
       $._primary,
       $.meta_property,
-      alias($._super_access, $.member_expression),
-      alias($._tag_member, $.tagged_template),
-      alias($._member_access, $.member_expression),
-      alias($._new_with_arguments, $.new_expression),
+      $.super_access,
+      $.tag_member,
+      $.member_access,
+      $.new_with_arguments,
     ),
-  _member_access: ($) => access($, $._member),
+  member_access: ($) => access($, $._member),
   _open_computed_member: ($) => seq("[", field("property", $._expression)),
   _computed_member_property: ($) => seq($._open_computed_member, "]"),
-  _new_with_arguments: ($) =>
+  new_with_arguments: ($) =>
     seq(
       "new",
       field("constructor", $._member),
@@ -338,20 +368,20 @@ const expressions = {
   _call: ($) =>
     choice(
       $.import_call,
-      alias($._super_call, $.call_expression),
-      alias($._tag_call, $.tagged_template),
-      alias($._invoke, $.call_expression),
-      alias($._async_invoke, $.call_expression),
-      alias($._access_after_call, $.member_expression),
+      $.super_call,
+      $.tag_call,
+      $.invoke,
+      $.async_invoke,
+      $.access_after_call,
     ),
   meta_property: () =>
     choice(seq("new", ".", "target"), seq("import", ".", "meta")),
-  _super_access: ($) =>
+  super_access: ($) =>
     seq(
       field("object", alias("super", $.super)),
       choice($._super_dot_property, $._computed_member_property),
     ),
-  _super_call: ($) => call($, alias("super", $.super), false),
+  super_call: ($) => call($, alias("super", $.super), false),
   import_call: ($) => seq($._open_import_call, ")"),
   _open_import_call: ($) =>
     seq(
@@ -362,35 +392,45 @@ const expressions = {
         seq(",", optional(seq(field("options", $._assignment), optional(",")))),
       ),
     ),
-  _invoke: ($) => call($, choice($._call, $._member), false),
-  _access_after_call: ($) => access($, $._call),
+  invoke: ($) => call($, choice($._call, $._member), false),
+  access_after_call: ($) => access($, $._call),
   _optional_chain: ($) =>
     choice(
-      alias($._optional_access, $.member_expression),
-      alias($._optional_call, $.call_expression),
-      alias($._continued_access, $.member_expression),
-      alias($._continued_call, $.call_expression),
+      $.optional_access,
+      $.optional_call,
+      $.continued_access,
+      $.continued_call,
     ),
   _left_hand_side: ($) => choice($._new, $._call, $._optional_chain),
   _optional_base: ($) => choice($._member, $._call, $._optional_chain),
-  _optional_access: ($) =>
-    seq(
-      field("object", $._optional_base),
-      alias($._optional_chain_operator, "?."),
-      choice(
-        field("property", $._member_property_identifier),
-        $._computed_member_property,
+  optional_access: ($) =>
+    choice(
+      seq(
+        field("object", $._optional_base),
+        alias($._optional_chain_operator, "?."),
+        choice(
+          field("property", $._member_property_identifier),
+          $._computed_member_property,
+        ),
+      ),
+      seq(
+        field("object", $.new_without_arguments),
+        alias($._optional_chain_operator, "?."),
+        field("property", $._unmatchable),
+        $._unmatchable,
       ),
     ),
-  _optional_call: ($) => call($, $._optional_base, true),
-  _continued_access: ($) => access($, $._optional_chain),
-  _continued_call: ($) => call($, $._optional_chain, false),
+  optional_call: ($) => call($, $._optional_base, true),
+  continued_access: ($) => access($, $._optional_chain),
+  continued_call: ($) => call($, $._optional_chain, false),
   _argument: ($) => choice($._assignment, $.spread_element),
-  _open_arguments: ($) => seq("(", optional(commaList($._argument))),
-  arguments: ($) => seq($._open_arguments, ")"),
+  // Isolate empty calls so recovery cannot absorb later tokens as arguments.
+  _open_arguments: () => "(",
+  arguments: ($) =>
+    choice(seq($._open_arguments, ")"), seq("(", commaList($._argument), ")")),
   _primary: ($) =>
     choice(
-      $._identifier,
+      $._binding_identifier,
       $._numeric_literal,
       $.boolean,
       $.null,
@@ -401,14 +441,14 @@ const expressions = {
       $.array,
       $.object,
       $.parenthesized_expression,
+      ...functionKinds.map((kind) => $[`${kind}_expression`]),
+      $.class_expression,
     ),
   this: () => "this",
-  _tag_member: ($) => taggedTemplate($, $._member),
-  _tag_call: ($) => taggedTemplate($, $._call),
-  template_string: ($) => seq($._open_template, "`"),
-  _tagged_template_string: ($) => seq($._open_tagged_template, "`"),
-  _open_template: ($) => openTemplate($, false),
-  _open_tagged_template: ($) => openTemplate($, true),
+  tag_member: ($) => taggedTemplate($, $._member),
+  tag_call: ($) => taggedTemplate($, $._call),
+  template_string: ($) => template($, false),
+  tagged_template_string: ($) => template($, true),
   template_substitution: ($) =>
     seq("$", token.immediate("{"), field("expression", $._expression), "}"),
   parenthesized_expression: ($) => seq("(", $._expression, ")"),
@@ -418,9 +458,9 @@ const expressions = {
   _object_member: ($) =>
     choice(
       $.property,
-      $._identifier,
+      $._binding_identifier,
       $.spread_element,
-      alias($._object_method, $.public_method_definition),
+      $.object_method,
     ),
   _object_members: ($) => commaList($._object_member),
   object: ($) => seq("{", optional($._object_members), "}"),
@@ -435,9 +475,23 @@ const expressions = {
     ),
   computed_property_name: ($) => seq("[", $._assignment, "]"),
   spread_element: ($) => seq("...", field("argument", $._assignment)),
+  _initializer: ($) => seq("=", field("value", $._assignment)),
+  yield_expression: ($) =>
+    prec.right(
+      seq(
+        alias($._yield, "yield"),
+        optional(
+          seq(
+            $._restricted_operand,
+            optional("*"),
+            field("argument", $._assignment),
+          ),
+        ),
+      ),
+    ),
 };
 
-function openTemplate($, tagged) {
+function template($, tagged) {
   return seq(
     "`",
     repeat(
@@ -450,257 +504,251 @@ function openTemplate($, tagged) {
         $.template_substitution,
       ),
     ),
+    "`",
   );
 }
 
-const functionModes = [
-  ["function", "ordinary"],
-  ["generator", "generator"],
-  ["async_function", "async"],
-  ["async_generator", "async_generator"],
+const functionKinds = [
+  "function",
+  "async_function",
+  "generator",
+  "async_generator",
 ];
+const arrowScopes = ["arrow", "async_arrow", "concise", "async_concise"];
+const scopes = [...functionKinds, "module", ...arrowScopes];
 
-function blockBody($, mode, body = "statement_block") {
-  return field("body", alias($[`_${mode}__${body}`], $.public_statement_block));
+function contexts(script) {
+  return [...functionKinds, "module", ...(script ? ["script"] : [])];
 }
 
-function parameters($, mode) {
-  return alias($[`_${mode}__formal_parameters`], $.public_formal_parameters);
-}
-
-function withoutOuterArrow($, ...rules) {
-  return choice(
-    seq(...rules),
-    seq($._arrow_saved, ...rules, $._arrow_restored),
-  );
-}
-
-function awaitNames($) {
+function scopeTokens($, script) {
   return [
-    alias("await", $.public_identifier),
-    alias($._escaped_await, $.public_identifier),
+    ...contexts(script).flatMap((context) =>
+      scopes.map((scope) => $[`_${context}_to_${scope}`]),
+    ),
+    ...contexts(script).map((context) => $[`_restore_${context}`]),
   ];
 }
 
-function functionTail($, mode) {
-  if (mode === "generator") return $._generator_tail;
-  if (mode === "async_generator") return $._async_generator_tail;
-  return seq(
-    field("parameters", parameters($, mode)),
-    blockBody($, mode, "function_body"),
-  );
-}
-
-function generatorRules(script) {
-  const contents = ($, body) =>
-    withoutOuterArrow(
-      $,
-      field(
-        "parameters",
-        alias($._generator__formal_parameters, $.formal_parameters),
-      ),
-      field("body", alias(body, $.statement_block)),
-    );
-  const scopedTail = ($, start) => {
-    const change = script
-      ? seq(start, $._switched_generator_contents)
-      : seq(start, $._generator_contents, $._restore_generator);
-    const tail = choice($._generator_contents, change);
-    return script
-      ? choice(tail, seq($._pause_list, tail, $._resume_list))
-      : tail;
-  };
-  return {
-    _generator_contents: ($) => contents($, $._generator__function_body),
-    ...(script
-      ? {
-          _switched_generator_contents: ($) =>
-            contents($, $._switched_generator_body),
-          _switched_generator_body: ($) =>
-            seq(
-              $._generator__open_function_body,
-              alias($._restore_generator, "}"),
-            ),
-          _generator_binding: ($) =>
-            choice(
-              $._base_binding_identifier,
-              alias($._sloppy_binding, $.identifier),
-            ),
-        }
-      : {}),
-    _generator_tail: ($) => scopedTail($, $._enter_generator),
-    _async_generator_tail: ($) => scopedTail($, $._enter_async_generator),
-  };
-}
-
-function functionName($, form, mode, script) {
-  if (!script || form === "declaration") return $._binding_identifier;
-  if (mode === "async_generator") return $._generator_binding;
-  return mode === "generator"
-    ? choice($._generator_binding, ...awaitNames($))
-    : $[`_${mode}__binding_identifier`];
-}
-
-function functionRules(form, script = false) {
+function scopeRules(script, name, scope, contents) {
+  const from = (context) => `${name}_from_${context}`;
   const rules = {};
-  for (const [kind, mode] of functionModes) {
-    rules[`${kind}_${form}`] = ($) => {
-      const name = field("name", functionName($, form, mode, script));
+  for (const context of contexts(script))
+    rules[from(context)] = ($) => {
+      const start = $[`_${context}_to_${scope}`];
       return seq(
-        ...(mode.startsWith("async") && form === "declaration"
-          ? [$._async_declaration_start]
-          : []),
-        ...(mode.startsWith("async")
-          ? [alias($._async_modifier, "async")]
-          : []),
-        boundedWord($, "function"),
-        ...(mode.includes("generator") ? ["*"] : []),
-        form === "declaration" ? name : optional(name),
-        functionTail($, mode),
+        arrowScopes.includes(scope) ? alias(start, "=>") : start,
+        choice(
+          contents($),
+          ...(scope.startsWith("async_") && arrowScopes.includes(scope)
+            ? []
+            : [seq($._arrow_saved, contents($), $._arrow_restored)]),
+        ),
       );
     };
+  rules[name] = ($) =>
+    choice(
+      ...contexts(script).map((context) =>
+        prec(-1, seq($[from(context)], $[`_leave_${context}`])),
+      ),
+    );
+  return rules;
+}
+
+function functionRules(script) {
+  const body = ($) =>
+    field("body", script ? $.function_body : $.statement_block);
+  const scope = (name, kind, contents) =>
+    scopeRules(script, name, kind, contents);
+  const rules = {
+    _function: ($) => seq(field("parameters", $.formal_parameters), body($)),
+    _named_function: ($) =>
+      seq(optional(field("name", $._binding_identifier)), $._function),
+    ...scope("_getter", "function", ($) => seq("(", ")", body($))),
+    ...scope("_setter", "function", ($) =>
+      seq("(", field("parameter", $._binding_element), ")", body($)),
+    ),
+    ...scope("_static_block", "module", ($) =>
+      field("body", $.statement_block),
+    ),
+    ...scope("_arrow_block", "arrow", body),
+    ...scope("_async_arrow_block", "async_arrow", body),
+    _concise_body: ($) =>
+      seq(
+        field("body", $._assignment_without_yield),
+        choice($._end, $._closer),
+      ),
+    _closer: ($) =>
+      seq(choice(")", "]", "}", ",", ":", ";"), $._unmatchable, $._unmatchable),
+    ...scope("_arrow_expression", "concise", ($) => $._concise_body),
+    ...scope(
+      "_async_arrow_expression",
+      "async_concise",
+      ($) => $._concise_body,
+    ),
+    _arrow_parameters: ($) =>
+      field("parameters", choice($._binding_identifier, $.formal_parameters)),
+    _async_arrow_tail: ($) =>
+      seq(
+        $._arrow_parameters,
+        choice($._async_arrow_block, $._async_arrow_expression),
+      ),
+    arrow_function: ($) =>
+      choice(
+        seq($._arrow_parameters, choice($._arrow_block, $._arrow_expression)),
+        seq(alias($._async_list_word, "async"), $._async_arrow_tail),
+        seq(
+          alias($._async_inner_list_word, "async"),
+          $._async_arrow_tail,
+          $._arrow_restored,
+        ),
+      ),
+    async_invoke: ($) =>
+      choice(
+        seq(
+          field("function", alias($._async_list_word, $.identifier)),
+          field("arguments", $.arguments),
+          choice($._async_list_end, $._closer),
+        ),
+        seq(
+          field("function", alias($._async_inner_list_word, $.identifier)),
+          field("arguments", $.arguments),
+        ),
+      ),
+  };
+  for (const context of contexts(script))
+    rules[`_leave_${context}`] = ($) =>
+      choice(
+        $[`_restore_${context}`],
+        $._closer,
+        // The alias keeps the next member name out of node-types.json.
+        seq(alias($.identifier, ";"), $._unmatchable, $._unmatchable),
+      );
+  for (const kind of functionKinds) {
+    const asynchronous = kind.startsWith("async");
+    const head = ($) => [
+      ...(asynchronous ? [alias($._async_modifier, "async")] : []),
+      boundedWord($, "function"),
+      ...(kind.endsWith("generator") ? ["*"] : []),
+    ];
+    Object.assign(rules, {
+      ...scope(`_${kind}_scope`, kind, ($) => $._function),
+      ...scope(`_named_${kind}_scope`, kind, ($) => $._named_function),
+      [`${kind}_declaration`]: ($) =>
+        seq(
+          ...(asynchronous ? [$._async_declaration_start] : []),
+          ...head($),
+          field("name", $._binding_identifier),
+          // A required token after the brace prevents missing-brace recovery at EOF.
+          choice(
+            $[`_${kind}_scope`],
+            $[`_${kind}_scope_from_${script ? "script" : "module"}`],
+          ),
+        ),
+      [`${kind}_expression`]: ($) => seq(...head($), $[`_named_${kind}_scope`]),
+    });
   }
   return rules;
 }
 
-function functionBodyRules(script) {
-  if (script) {
-    return {
-      _open_function_body: ($) => seq("{", $._function_scope, repeat($._item)),
-      _function_body: ($) =>
-        seq($._open_function_body, alias($._scope_end, "}")),
-    };
-  }
+function strictCode($, start, contents) {
+  return choice(contents, seq(start, contents, optional($._strict_end)));
+}
+
+function methods($, name) {
+  const property = field("name", name);
+  const asynchronous = alias($._async_modifier, "async");
+  return choice(
+    seq(property, $._function_scope),
+    seq("*", property, $._generator_scope),
+    seq(asynchronous, property, $._async_function_scope),
+    seq(asynchronous, "*", property, $._async_generator_scope),
+    seq("get", property, $._getter),
+    seq("set", property, $._setter),
+  );
+}
+
+function classRules(script) {
+  const definition = ($, name) => {
+    const contents = seq(name, $._class_tail);
+    return seq(
+      boundedWord($, "class"),
+      script ? strictCode($, $._strict_class, contents) : contents,
+    );
+  };
   return {
-    _function_body: ($) => seq("{", $._function_body_tail),
-    _function_body_tail: ($) => seq(repeat($._item), "}"),
+    class_declaration: ($) =>
+      definition($, field("name", $._binding_identifier)),
+    class_expression: ($) =>
+      definition($, optional(field("name", $._binding_identifier))),
+    _class_tail: ($) =>
+      seq(optional($._class_heritage), field("body", $.class_body)),
+    _class_heritage: ($) =>
+      seq(boundedWord($, "extends"), field("heritage", $._left_hand_side)),
+    class_body: ($) => seq($._open_class_body, "}"),
+    _open_class_body: ($) =>
+      seq(
+        "{",
+        repeat(
+          choice(
+            ";",
+            $.method_definition,
+            $.class_field,
+            $.class_static_block,
+            $.static_method,
+          ),
+        ),
+      ),
+    class_static_block: ($) => seq("static", $._static_block),
+    static_method: ($) => seq("static", $.method_definition),
+    class_field: ($) =>
+      seq(
+        optional("static"),
+        field("name", $._method_name),
+        optional($._initializer),
+        $._semicolon,
+      ),
+    _method_name: ($) => choice($._property_name, $._private_name),
+    method_definition: ($) => methods($, $._method_name),
+    object_method: ($) => methods($, $._property_name),
   };
 }
 
 function declarators($, initialized = false) {
-  const item = initialized
-    ? alias($._initialized_declarator, $.public_variable_declarator)
-    : $.variable_declarator;
-  return separated(item);
-}
-
-function method($, name, prefix, mode) {
-  return seq(...prefix, field("name", name), functionTail($, mode));
-}
-
-function asyncListMode(mode, script) {
-  return script && mode === "ordinary" ? "generator" : mode;
-}
-
-function asyncList($, mode, script, ...rules) {
-  if (asyncListMode(mode, script) !== "generator") return seq(...rules);
-  const outermost = seq($._async_list_start, ...rules, $._async_list_end);
-  if (mode === "generator") return choice(outermost, seq(...rules));
-  return withoutOuterArrow(
-    $,
-    choice(
-      outermost,
-      seq($._ordinary_list_start, ...rules, $._ordinary_list_end),
-    ),
+  return separated(
+    initialized ? $.initialized_declarator : $.variable_declarator,
   );
 }
 
-function asyncInvoke($, mode, script) {
-  const listArguments = $[`_${asyncListMode(mode, script)}__arguments`];
-  return seq(
-    field("function", alias($._async_list_word, $.public_identifier)),
-    asyncList(
-      $,
-      mode,
-      script,
-      field("arguments", alias(listArguments, $.public_arguments)),
-    ),
-  );
-}
-
-function arrowFunction($, mode, script) {
-  const arrow = alias($._arrow, "=>");
-  const listMode = asyncListMode(mode, script);
-  const asyncArrow =
-    listMode === "generator" ? alias($._async_arrow, "=>") : arrow;
-  const asyncBinding = !script
-    ? $._binding_identifier
-    : mode === "generator"
-      ? choice(
-          $._generator_binding,
-          alias($._list_yield_name, $.public_identifier),
-        )
-      : $._async__binding_identifier;
-  const conciseBody = (kind) =>
-    choice(
-      seq(blockBody($, kind, "function_body"), optional($._closed)),
-      seq($._concise_start, field("body", $[`_${kind}__assignment`])),
-    );
-  return choice(
-    seq(
-      field("parameters", choice($._binding_identifier, parameters($, mode))),
-      arrow,
-      conciseBody("ordinary"),
-    ),
-    seq(
-      choice(
-        seq(
-          alias($._async_modifier, "async"),
-          field("parameters", asyncBinding),
-          arrow,
-        ),
-        seq(
-          alias($._async_list_word, "async"),
-          asyncList(
-            $,
-            mode,
-            script,
-            field("parameters", parameters($, listMode)),
-            asyncArrow,
-          ),
-        ),
-      ),
-      conciseBody("async"),
-    ),
-  );
+function initializedBinding($) {
+  return seq(field("name", $._binding), $._initializer);
 }
 
 function jumpStatement($, keyword) {
   return seq(
     keyword,
-    optional(seq($._restricted_operand, field("label", $._identifier))),
-    $._closed_semicolon,
+    optional(seq($._restricted_operand, field("label", $._binding_identifier))),
+    $._semicolon,
   );
 }
 
-function awaitKeyword($, mode) {
-  return mode === "generator" ? alias($._generator_await, "await") : "await";
-}
-
-function statementRules(mode, asynchronous, script) {
-  const annexFunction = ($) =>
-    seq($._annex_function_start, $.function_declaration);
-  const ifClause = ($) =>
-    script ? choice($._statement, annexFunction($)) : $._statement;
-  const labelled = ($, body) =>
-    seq(
-      $._expression_start,
-      field("label", $._identifier),
-      ":",
-      field("body", body),
+function statementRules(script) {
+  const annexFunction = ($, name) =>
+    seq($._annex_function_start, field(name, $.function_declaration));
+  const ifClause = ($, name) =>
+    choice(
+      field(name, $._statement),
+      ...(script ? [annexFunction($, name)] : []),
     );
-  const labelledFunction = ($) =>
-    alias($._labelled_function, $.public_labelled_statement);
+  const labelled = ($, body) =>
+    seq($._expression_start, field("label", $._binding_identifier), ":", body);
   function iterationHead($, operator) {
     const keyword = boundedWord($, operator);
     const target =
       script && operator === "in"
         ? choice(
             $._iteration_target,
-            seq(
-              boundedWord($, "var"),
-              alias($._annex_for_declarator, $.public_variable_declarator),
-            ),
+            seq(boundedWord($, "var"), $.annex_for_declarator),
           )
         : $._iteration_target;
     const head = [field("left", target), keyword];
@@ -722,16 +770,20 @@ function statementRules(mode, asynchronous, script) {
   return {
     _item: ($) =>
       choice(
-        $._statement,
+        $._nonempty_statement,
         $._declaration,
-        ...(script ? [labelledFunction($)] : []),
+        ...(script ? [$.labelled_function] : []),
       ),
+    _inner_item: ($) =>
+      choice($._item, $.return_statement, $.inner_empty_statement),
+    inner_empty_statement: () => ";",
     _statement: ($) =>
+      choice($._nonempty_statement, $.return_statement, $.empty_statement),
+    _nonempty_statement: ($) =>
       choice(
         $.statement_block,
         $.variable_statement,
         $.expression_statement,
-        $.empty_statement,
         $.if_statement,
         ...(script ? [$.with_statement] : []),
         $.while_statement,
@@ -746,15 +798,15 @@ function statementRules(mode, asynchronous, script) {
         $.try_statement,
         $.switch_statement,
         $.debugger_statement,
-        ...(["module", "script"].includes(mode) ? [] : [$.return_statement]),
       ),
     _declaration: ($) =>
       choice(
         $.lexical_declaration,
         $.class_declaration,
-        ...functionModes.map(([name]) => $[`${name}_declaration`]),
+        ...functionKinds.map((kind) => $[`${kind}_declaration`]),
       ),
-    statement_block: ($) => seq("{", repeat($._item), "}"),
+    statement_block: ($) => seq("{", $._block_tail),
+    _block_tail: ($) => seq(repeat($._inner_item), "}"),
     empty_statement: () => ";",
     expression_statement: ($) =>
       seq(
@@ -762,7 +814,7 @@ function statementRules(mode, asynchronous, script) {
         field("expression", $._expression),
         $._semicolon,
       ),
-    labelled_statement: ($) => labelled($, $._statement),
+    labelled_statement: ($) => labelled($, field("body", $._statement)),
     variable_statement: ($) =>
       seq(boundedWord($, "var"), declarators($), $._semicolon),
     lexical_declaration: ($) =>
@@ -774,19 +826,21 @@ function statementRules(mode, asynchronous, script) {
         $._semicolon,
       ),
     variable_declarator: ($) =>
-      choice(
-        seq(field("name", $._binding_identifier), optional($._closed)),
-        $._initialized_declarator,
-      ),
-    _initialized_declarator: ($) =>
-      seq(field("name", $._binding), $._initializer),
-    ...functionRules("declaration", script),
-    ...functionBodyRules(script),
+      choice(field("name", $._binding_identifier), initializedBinding($)),
+    initialized_declarator: initializedBinding,
     ...(script
       ? {
-          _labelled_function: ($) =>
-            labelled($, choice(annexFunction($), labelledFunction($))),
-          _annex_for_declarator: ($) =>
+          function_body: ($) =>
+            seq("{", strictCode($, $._strict_body, $._block_tail)),
+          labelled_function: ($) =>
+            labelled(
+              $,
+              choice(
+                annexFunction($, "body"),
+                field("body", $.labelled_function),
+              ),
+            ),
+          annex_for_declarator: ($) =>
             seq(
               field("name", $._binding_identifier),
               alias($._annex_initializer, "="),
@@ -808,10 +862,8 @@ function statementRules(mode, asynchronous, script) {
         seq(
           "if",
           $._condition,
-          field("consequence", ifClause($)),
-          optional(
-            seq(boundedWord($, "else"), field("alternative", ifClause($))),
-          ),
+          ifClause($, "consequence"),
+          optional(seq(boundedWord($, "else"), ifClause($, "alternative"))),
         ),
       ),
     while_statement: ($) =>
@@ -839,7 +891,10 @@ function statementRules(mode, asynchronous, script) {
                 boundedWord($, choice("var", "let")),
                 separated($._for_declarator),
               ),
-              seq(boundedWord($, "const"), separated($._for_initialized)),
+              seq(
+                boundedWord($, "const"),
+                separated($.for_initialized_declarator),
+              ),
             ),
           ),
         ),
@@ -851,16 +906,12 @@ function statementRules(mode, asynchronous, script) {
       ),
     _for_declarator: ($) =>
       choice(
-        alias($._bare_binding, $.public_variable_declarator),
-        $._for_initialized,
-        ...(script
-          ? [alias($._annex_for_declarator, $.public_variable_declarator)]
-          : []),
+        $.bare_binding,
+        $.for_initialized_declarator,
+        ...(script ? [$.annex_for_declarator] : []),
       ),
-    _bare_binding: ($) => field("name", $._binding_identifier),
-    _for_initialized: ($) =>
-      alias($._for_initialized_declarator, $.public_variable_declarator),
-    _for_initialized_declarator: ($) =>
+    bare_binding: ($) => field("name", $._binding_identifier),
+    for_initialized_declarator: ($) =>
       seq(field("name", $._binding), "=", field("value", $._no_in_assignment)),
     _iteration_target: ($) =>
       choice(
@@ -883,17 +934,11 @@ function statementRules(mode, asynchronous, script) {
       seq(
         choice(
           seq("(", $._for_of_start),
-          ...(asynchronous
-            ? [
-                seq(
-                  awaitKeyword($, mode),
-                  "(",
-                  ...(script
-                    ? [choice($._for_of_start, $._for_async_of_start)]
-                    : []),
-                ),
-              ]
-            : []),
+          seq(
+            alias($._await, "await"),
+            "(",
+            ...(script ? [choice($._for_of_start, $._for_async_of_start)] : []),
+          ),
         ),
         ...iterationHead($, "of"),
         field("right", $._assignment),
@@ -901,9 +946,11 @@ function statementRules(mode, asynchronous, script) {
       ),
     break_statement: ($) => jumpStatement($, "break"),
     continue_statement: ($) => jumpStatement($, "continue"),
+    _misplaced_return: ($) =>
+      seq(choice($._return, "return"), $._unmatchable, $._unmatchable),
     return_statement: ($) =>
       seq(
-        "return",
+        choice(alias($._return, "return"), $._misplaced_return),
         optional(seq($._restricted_operand, field("argument", $._expression))),
         $._semicolon,
       ),
@@ -914,7 +961,7 @@ function statementRules(mode, asynchronous, script) {
         field("argument", $._expression),
         $._semicolon,
       ),
-    debugger_statement: ($) => seq("debugger", $._closed_semicolon),
+    debugger_statement: ($) => seq("debugger", $._semicolon),
     switch_statement: ($) =>
       seq(
         "switch",
@@ -931,9 +978,9 @@ function statementRules(mode, asynchronous, script) {
         boundedWord($, "case"),
         field("value", $._expression),
         ":",
-        repeat($._item),
+        repeat($._inner_item),
       ),
-    switch_default: ($) => seq("default", ":", repeat($._item)),
+    switch_default: ($) => seq("default", ":", repeat($._inner_item)),
     try_statement: ($) =>
       seq(
         "try",
@@ -953,7 +1000,6 @@ function statementRules(mode, asynchronous, script) {
         field("body", $.statement_block),
       ),
     finally_clause: ($) => seq("finally", field("body", $.statement_block)),
-    class_declaration: ($) => classDefinition($, "declaration", script),
   };
 }
 
@@ -991,317 +1037,94 @@ const parameterRules = {
     patternList("(", $._binding_element, $.rest_pattern, ")"),
 };
 
-function classDefinition($, form, script) {
-  const name = field("name", $._binding_identifier);
-  return seq(
-    boundedWord($, "class"),
-    ...(script ? [$._class_scope] : []),
-    form === "declaration" ? name : optional(name),
-    $._class_tail,
-  );
-}
-
-function functionAndClassRules(mode, script) {
-  return {
-    _initializer: ($) => seq("=", field("value", $._assignment)),
-    ...parameterRules,
-    ...functionRules("expression", script),
-    arrow_function: ($) => arrowFunction($, mode, script),
-    _async_invoke: ($) => asyncInvoke($, mode, script),
-    class_expression: ($) => classDefinition($, "expression", script),
-    _class_tail: ($) =>
-      seq(optional($._class_heritage), field("body", $.class_body)),
-    _class_heritage: ($) =>
-      seq(boundedWord($, "extends"), field("heritage", $._left_hand_side)),
-    class_body: ($) =>
-      seq($._open_class_body, script ? alias($._scope_end, "}") : "}"),
-    _open_class_body: ($) =>
-      seq(
-        "{",
-        repeat(
-          choice(
-            ";",
-            $.method_definition,
-            $.class_field,
-            $.class_static_block,
-            $.static_method,
-          ),
-        ),
-      ),
-    class_static_block: ($) => seq("static", blockBody($, "module")),
-    static_method: ($) => seq("static", $.method_definition),
-    class_field: ($) =>
-      seq(
-        optional("static"),
-        field("name", $._method_name),
-        optional(choice($._initializer, $._closed)),
-        $._semicolon,
-      ),
-    _method_name: ($) => choice($._property_name, $._private_name),
-    method_definition: ($) => methods($, $._method_name),
-    _object_method: ($) => methods($, $._property_name),
-  };
-}
-
-function methods($, name) {
-  return choice(
-    method($, name, [], "ordinary"),
-    method($, name, ["*"], "generator"),
-    method($, name, [alias($._async_modifier, "async")], "async"),
-    method(
-      $,
-      name,
-      [alias($._async_modifier, "async"), "*"],
-      "async_generator",
-    ),
-    seq(
-      "get",
-      field("name", name),
-      "(",
-      ")",
-      blockBody($, "ordinary", "function_body"),
-    ),
-    seq(
-      "set",
-      field("name", name),
-      "(",
-      field("parameter", $._ordinary__binding_element),
-      ")",
-      blockBody($, "ordinary", "function_body"),
-    ),
-  );
-}
-
-const contextModes = ["ordinary", "async", "generator"];
-
-const functionDeclarations = Object.keys(functionRules("declaration"));
-const shared = new Set([
-  ...functionDeclarations,
-  ...Object.keys(functionRules("expression")),
-  "this",
-  "meta_property",
-  "class_static_block",
-  "empty_statement",
-  "debugger_statement",
-  "break_statement",
-  "continue_statement",
-  "rest_property",
-  "_bare_binding",
-]);
-const scriptBindings = new Set([
-  ...functionDeclarations,
-  "break_statement",
-  "continue_statement",
-  "rest_property",
-  "_bare_binding",
-]);
-const containsStatement = new Set([
-  "_item",
-  "_statement",
-  "_function_body",
-  "_function_body_tail",
-  "_open_function_body",
-  "statement_block",
-  "labelled_statement",
-  "if_statement",
-  "while_statement",
-  "with_statement",
-  "do_statement",
-  "for_statement",
-  "for_in_statement",
-  "for_of_statement",
-  "try_statement",
-  "catch_clause",
-  "finally_clause",
-  "switch_statement",
-  "switch_case",
-  "switch_default",
-]);
-function owner(mode, name, script) {
-  if (containsStatement.has(name)) return mode;
-  if (shared.has(name) && !(script && scriptBindings.has(name)))
-    return "common";
-  if (mode === "script") return "ordinary";
-  return mode === "module" ? "async" : mode;
-}
-
-function addNoInRules(rules) {
+function withoutIn(rules) {
   const names = new Set([
     "_expression",
     "sequence_expression",
     "_assignment",
+    "_assignment_without_yield",
     "assignment_expression",
     "conditional_expression",
     "_short_circuit",
-    "_coalesce",
+    "coalesce",
     "_logical_or",
-    "_boolean_operation",
+    "boolean_operation",
     "_bitwise_or",
-    "_binary_operation",
+    "binary_operation",
     "_relational",
-    "_relational_operation",
+    "relational_operation",
     "arrow_function",
+    ...Object.keys(rules).filter((name) =>
+      /^_(async_)?arrow_(expression|tail)/.test(name),
+    ),
+    "_concise_body",
+    "yield_expression",
   ]);
-  if (rules.yield_expression) names.add("yield_expression");
-  for (const name of names) {
-    rules[`_no_in_${name.replace(/^_/, "")}`] = ($) => {
-      const noIn = new Proxy($, {
-        get(_, key) {
-          if (typeof key !== "string") return undefined;
-          if (key === "_ordinary__assignment")
-            return $._ordinary__no_in_assignment;
-          if (key === "_async__assignment") return $._async__no_in_assignment;
-          if (!names.has(key)) return $[key];
-          const symbol = $[`_no_in_${key.replace(/^_/, "")}`];
-          return key.startsWith("_")
-            ? symbol
-            : alias(symbol, $[`public_${key}`]);
-        },
-      });
-      if (name === "_relational_operation")
-        return relationalOperation(noIn, false);
-      return rules[name](noIn);
-    };
-  }
+  const noInName = (name) =>
+    name.startsWith("_") ? `_no_in${name}` : `no_in_${name}`;
+  const symbols = ($) =>
+    new Proxy($, {
+      get(_, property) {
+        const name = String(property);
+        return $[names.has(name) ? noInName(name) : name];
+      },
+    });
+  return Object.fromEntries(
+    Object.keys(rules)
+      .filter((name) => names.has(name))
+      .map((name) => [
+        noInName(name),
+        name === "relational_operation"
+          ? ($) => relationalOperation(symbols($), false)
+          : ($) => rules[name](symbols($)),
+      ]),
+  );
 }
 
-function createContextRules(script) {
-  const contextRules = {};
-  const local = (mode, name) =>
-    `_${owner(mode, name, script)}__${name.replace(/^_/, "")}`;
-  for (const mode of script
-    ? [...contextModes, "script", "module"]
-    : ["module", ...contextModes]) {
-    const generator = mode === "generator";
-    const async = mode === "module" || mode === "async" || generator;
-    const coroutineExpressions = {};
-    if (async) {
-      coroutineExpressions.await_expression = ($) =>
-        seq(awaitKeyword($, mode), field("argument", $._unary));
-    }
-    if (generator) {
-      coroutineExpressions.yield_expression = ($) =>
-        prec.right(
-          seq(
-            alias($._generator_yield, "yield"),
-            optional(
-              seq(
-                $._restricted_operand,
-                optional("*"),
-                field("argument", $._assignment),
-              ),
-            ),
-          ),
-        );
-    }
-    const rules = {
-      ...expressions,
-      ...functionAndClassRules(mode, script),
-      ...statementRules(mode, async, script),
-      ...(script
-        ? {
-            assignment_expression: ($) => assignmentExpression($, true),
-            update_expression: ($) => updateExpression($, true),
-            _call_target: ($) =>
-              choice(
-                alias($._invoke, $.call_expression),
-                alias($._async_invoke, $.call_expression),
-                alias(
-                  $._parenthesized_call_target,
-                  $.public_parenthesized_expression,
-                ),
-              ),
-            _parenthesized_call_target: ($) => seq("(", $._call_target, ")"),
-            meta_property: () => seq("new", ".", "target"),
-            _binding_identifier: ($) =>
-              choice(
-                $._strict_binding_identifier,
-                alias($._sloppy_binding, $.public_identifier),
-                alias(
-                  generator ? $._list_yield_name : $._sloppy_yield,
-                  $.public_identifier,
-                ),
-              ),
-            _strict_binding_identifier: ($) =>
-              choice(
-                $._base_binding_identifier,
-                ...(generator
-                  ? [seq($._generator_await_name, choice(...awaitNames($)))]
-                  : async
-                    ? []
-                    : awaitNames($)),
-              ),
-            _identifier: ($) => $._binding_identifier,
-          }
-        : {}),
-      _assignment: ($) =>
-        choice(
-          expressions._assignment($),
-          $.arrow_function,
-          ...(generator ? [$.yield_expression] : []),
-        ),
-      _unary: ($) =>
-        choice(expressions._unary($), ...(async ? [$.await_expression] : [])),
-      _primary: ($) =>
-        choice(
-          expressions._primary($),
-          $.function_expression,
-          $.generator_expression,
-          $.async_function_expression,
-          $.async_generator_expression,
-          $.class_expression,
-        ),
-      ...coroutineExpressions,
-    };
-    addNoInRules(rules);
-    addModeRules(contextRules, mode, rules, local);
-  }
-  return contextRules;
+const sloppyExpressions = {
+  assignment_expression: ($) => assignmentExpression($, true),
+  update_expression: ($) => updateExpression($, true),
+  _call_target: ($) =>
+    choice($.invoke, $.async_invoke, $.parenthesized_call_target),
+  parenthesized_call_target: ($) => seq("(", $._call_target, ")"),
+  meta_property: () => seq("new", ".", "target"),
+};
+
+function javascriptRules(script) {
+  const rules = {
+    ...expressions,
+    ...(script ? sloppyExpressions : {}),
+    ...parameterRules,
+    ...functionRules(script),
+    ...classRules(script),
+    ...statementRules(script),
+  };
+  return withPublicNames({ ...rules, ...withoutIn(rules) });
 }
 
-function contextConflicts($, script) {
-  return contextModes.flatMap((mode) => {
-    const rule = (name) => $[`_${mode}__${name}`];
-    const identifier = script ? rule("identifier") : $._identifier;
-    const restProperty = script
-      ? rule("rest_property")
-      : $._common__rest_property;
-    return [
-      ...(asyncListMode(mode, script) === mode
-        ? [[rule("open_arguments"), rule("formal_parameters")]]
-        : []),
-      [identifier, rule("binding")],
-      ...(script && mode === "ordinary"
-        ? [[$._reserved_name, rule("strict_binding_identifier")]]
-        : []),
-      [restProperty, identifier, rule("assignable")],
-      [identifier, rule("assignable")],
-      [identifier, rule("assignable"), rule("binding")],
-      [identifier, rule("assignment_property")],
-      [identifier, rule("assignment_property"), rule("binding_property")],
-      [
-        rule("open_array"),
-        rule("array_pattern"),
-        rule("assignment_array_pattern"),
-      ],
-      [rule("open_array"), rule("assignment_array_pattern")],
-      [rule("array_pattern"), rule("assignment_array_pattern")],
-      [rule("assignable"), rule("binding")],
-      [rule("assignable"), rule("call")],
-      ...(script ? [[rule("call_target"), rule("call")]] : []),
-      [rule("assignable"), rule("member")],
-      [rule("assignment_expression"), rule("assignment_target")],
-      [rule("assignment_object_pattern"), rule("object")],
-      [
-        rule("assignment_object_pattern"),
-        rule("object"),
-        rule("object_pattern"),
-      ],
-      [rule("assignment_object_pattern"), rule("object_pattern")],
-      [rule("assignment_property"), rule("binding_property")],
-      [rule("object"), rule("object_pattern")],
-    ];
-  });
+function javascriptConflicts($, script) {
+  return [
+    [$._open_arguments, $.formal_parameters],
+    [$._member, $._binding],
+    [$.rest_property, $._member, $._assignable],
+    [$._member, $._assignable],
+    [$._member, $._assignable, $._binding],
+    [$._object_member, $._assignment_property],
+    [$._object_member, $._assignment_property, $._binding_property],
+    [$._open_array, $.array_pattern, $.assignment_array_pattern],
+    [$._open_array, $.assignment_array_pattern],
+    [$.array_pattern, $.assignment_array_pattern],
+    [$._assignable, $._binding],
+    [$._assignable, $._unary],
+    ...(script ? [[$._call_target, $._unary]] : []),
+    [$._assignable, $._member],
+    [$.assignment_expression, $._assignment_target],
+    [$.assignment_object_pattern, $.object],
+    [$.assignment_object_pattern, $.object, $.object_pattern],
+    [$.assignment_object_pattern, $.object_pattern],
+    [$._assignment_property, $._binding_property],
+    [$.object, $.object_pattern],
+  ];
 }
 
 function exportSpecifier($, name) {
@@ -1318,7 +1141,7 @@ const modules = {
       optional(seq(field("clause", $.import_clause), "from")),
       field("source", $.string),
       optional(field("attributes", $.import_attributes)),
-      $._closed_semicolon,
+      $._semicolon,
     ),
   import_clause: ($) =>
     choice(
@@ -1354,26 +1177,20 @@ const modules = {
         seq(
           field("clause", $.named_exports),
           optional($._from_clause),
-          $._closed_semicolon,
+          $._semicolon,
         ),
         seq(
           field(
             "clause",
             choice(
               $.namespace_export,
-              alias($._indirect_exports, $.named_exports),
+              alias($.indirect_exports, $.named_exports),
             ),
           ),
           $._from_clause,
-          $._closed_semicolon,
+          $._semicolon,
         ),
-        field(
-          "declaration",
-          choice(
-            $._async__declaration,
-            alias($._async__variable_statement, $.variable_statement),
-          ),
-        ),
+        field("declaration", choice($._declaration, $.variable_statement)),
         seq(
           boundedWord($, "default"),
           choice(
@@ -1382,19 +1199,16 @@ const modules = {
               field(
                 "declaration",
                 choice(
-                  ...functionModes.map(([kind]) =>
-                    alias(
-                      $[`_common__${kind}_expression`],
-                      $[`${kind}_declaration`],
-                    ),
+                  ...functionKinds.map((kind) =>
+                    alias($[`${kind}_expression`], $[`${kind}_declaration`]),
                   ),
-                  alias($._async__class_expression, $.class_declaration),
+                  alias($.class_expression, $.class_declaration),
                 ),
               ),
             ),
             seq(
               $._default_expression_start,
-              field("value", $._async__assignment),
+              field("value", $._assignment_without_yield),
               $._semicolon,
             ),
           ),
@@ -1419,25 +1233,25 @@ const modules = {
       optional($.export_specifier),
       "}",
     ),
-  export_specifier: ($) => exportSpecifier($, $._identifier),
-  _indirect_exports: ($) =>
+  export_specifier: ($) => exportSpecifier($, $._binding_identifier),
+  indirect_exports: ($) =>
     seq(
       "{",
       repeat(seq($.export_specifier, ",")),
-      alias($._indirect_specifier, $.export_specifier),
+      alias($.indirect_specifier, $.export_specifier),
       repeat(
         seq(
           ",",
           choice(
             $.export_specifier,
-            alias($._indirect_specifier, $.export_specifier),
+            alias($.indirect_specifier, $.export_specifier),
           ),
         ),
       ),
       optional(","),
       "}",
     ),
-  _indirect_specifier: ($) =>
+  indirect_specifier: ($) =>
     exportSpecifier($, choice($.string, $._reserved_name)),
   _export_name: ($) => choice($._identifier_name, $.string),
 };
@@ -1448,21 +1262,18 @@ const word = new RustRegex(`${identifierStart}${identifierPart}*`);
 
 function digitRules(name, base = name) {
   const first = `_${name}_run`;
-  const rest = `_${base}_run`;
   const digits = `${base}_digits`;
-  const separated = `_separated_${name}`;
+  const separated = `separated_${name}`;
+  const next = `_next_${base}_group`;
   return {
     [`_${name}_digits`]: ($) =>
       choice(alias($[first], $[digits]), alias($[separated], $[digits])),
     [separated]: ($) =>
+      seq(field("group", alias($[first], $.digit_group)), repeat1($[next])),
+    [next]: ($) =>
       seq(
-        field("group", alias($[first], $.digit_group)),
-        repeat1(
-          seq(
-            alias($._numeric_separator, "_"),
-            field("group", alias($[rest], $.digit_group)),
-          ),
-        ),
+        alias($._numeric_separator, "_"),
+        field("group", alias($[`_${base}_run`], $.digit_group)),
       ),
   };
 }
@@ -1478,11 +1289,7 @@ function quoted($, quote, content) {
 function unicodeEscapeValue($) {
   return choice(
     field("value", $.hex4_digits),
-    seq(
-      token.immediate("{"),
-      field("value", $.code_point),
-      token.immediate("}"),
-    ),
+    seq(token.immediate("{"), field("value", $.code_point), immediate("}")),
   );
 }
 
@@ -1503,7 +1310,7 @@ const lexical = {
   bigint: ($) =>
     boundedWord(
       $,
-      seq(choice($._decimal_integer, $._radix_integer), token.immediate("n")),
+      seq(choice($._decimal_integer, $._radix_integer), immediate("n")),
     ),
   _decimal_integer: ($) =>
     choice(alias("0", $.decimal_digits), $._nonzero_digits),
@@ -1536,8 +1343,8 @@ const lexical = {
     ),
   _escape: ($) =>
     choice(alias($._simple_escape, $.escape_sequence), $.escape_sequence),
-  hex2_digits: () => token.immediate(/[0-9a-fA-F]{2}/),
-  octal_escape_digits: () => token.immediate(/[0-3][0-7]{0,2}|[4-7][0-7]?/),
+  hex2_digits: () => immediate(/[0-9a-fA-F]{2}/),
+  octal_escape_digits: () => immediate(/[0-3][0-7]{0,2}|[4-7][0-7]?/),
   escape_sequence: ($) =>
     choice(
       seq(alias($._string_hex_start, "\\x"), field("value", $.hex2_digits)),
@@ -1660,9 +1467,7 @@ function lookaround($, operators) {
 
 function classRangesRules(unicode) {
   const member = ($, atom) =>
-    unicode
-      ? choice($[atom], alias($[`_set_${atom}`], $[`public_${atom}`]))
-      : $[atom];
+    unicode ? choice($[atom], $[`set_${atom}`]) : $[atom];
   return {
     nonempty_class_ranges: ($) =>
       choice(
@@ -1703,11 +1508,9 @@ function classRangesRules(unicode) {
       ),
     ...(unicode
       ? {
-          _set_class_atom: ($) =>
-            alias($._set_class_atom_no_dash, $.public_class_atom_no_dash),
-          _set_class_atom_no_dash: ($) =>
-            alias($._set_class_escape, $.public_class_escape),
-          _set_class_escape: ($) => $.character_class_escape,
+          set_class_atom: ($) => $.set_class_atom_no_dash,
+          set_class_atom_no_dash: ($) => $.set_class_escape,
+          set_class_escape: ($) => $.character_class_escape,
         }
       : { class_control_letter: () => /[0-9_]/ }),
   };
@@ -1719,24 +1522,18 @@ function classSetRules() {
       choice($.class_union, $.class_intersection, $.class_subtraction),
     class_union: ($) => repeat1(choice($.class_set_range, $.class_set_operand)),
     class_intersection: ($) =>
+      seq(field("left", $.class_set_operand), repeat1($._intersected_operand)),
+    _intersected_operand: ($) =>
       seq(
-        field("left", $.class_set_operand),
-        repeat1(
-          seq(
-            alias($._class_intersection, "&&"),
-            field("right", $.class_set_operand),
-          ),
-        ),
+        alias($._class_intersection, "&&"),
+        field("right", $.class_set_operand),
       ),
     class_subtraction: ($) =>
+      seq(field("left", $.class_set_operand), repeat1($._subtracted_operand)),
+    _subtracted_operand: ($) =>
       seq(
-        field("left", $.class_set_operand),
-        repeat1(
-          seq(
-            alias($._class_subtraction, "--"),
-            field("right", $.class_set_operand),
-          ),
-        ),
+        alias($._class_subtraction, "--"),
+        field("right", $.class_set_operand),
       ),
     class_set_range: ($) =>
       classRange($.class_set_character, $.class_set_character),
@@ -1804,22 +1601,26 @@ function regexpUnicodeEscapeRules(unicode) {
     hex_digits: () => /[0-9A-Fa-f]+/,
     ...(unicode
       ? {
-          unicode_property_value_expression: ($) =>
-            choice(
+          unicode_property_value_expression: ($) => {
+            const value = (node) =>
+              choice(
+                alias($._property_word, node),
+                alias($._property_with_digits, node),
+              );
+            return choice(
               seq(
-                field("name", $.unicode_property_name),
+                field(
+                  "name",
+                  alias($._property_word, $.public_unicode_property_name),
+                ),
                 "=",
-                $.unicode_property_value,
+                value($.public_unicode_property_value),
               ),
-              $.lone_unicode_property_name_or_value,
-            ),
+              value($.public_lone_unicode_property_name_or_value),
+            );
+          },
           _property_word: () => /[A-Za-z_]+/,
           _property_with_digits: () => /[A-Za-z_]*[0-9][A-Za-z_0-9]*/,
-          unicode_property_name: ($) => $._property_word,
-          unicode_property_value: ($) =>
-            choice($._property_word, $._property_with_digits),
-          lone_unicode_property_name_or_value: ($) =>
-            choice($._property_word, $._property_with_digits),
         }
       : {}),
   };
@@ -1922,34 +1723,23 @@ function definitions(mode) {
         field("name", $.reg_exp_identifier_name),
         field("closing", ">"),
       ),
-    reg_exp_identifier_name: ($) =>
-      choice(
-        $.identifier_text,
+    reg_exp_identifier_name: ($) => {
+      const start = alias($._rx_name_start, $.public_identifier_text);
+      return choice(
+        start,
         seq(
-          optional($.identifier_text),
+          optional(start),
           repeat1(
             seq(
               unicode
                 ? $.reg_exp_unicode_escape_sequence
-                : alias(
-                    $._identifier_unicode_escape_sequence,
-                    $.public_reg_exp_unicode_escape_sequence,
-                  ),
-              optional(
-                alias($._identifier_part_text, $.public_identifier_text),
-              ),
+                : $.identifier_unicode_escape_sequence,
+              optional(alias($._rx_name_part, $.public_identifier_text)),
             ),
           ),
         ),
-      ),
-    identifier_text: ($) =>
-      seq(
-        choice($._identifier_start, $._rx_supplementary),
-        optional($._identifier_part_text),
-      ),
-    _identifier_start: () => new RustRegex(identifierStart),
-    _identifier_part_text: ($) =>
-      repeat1(choice(new RustRegex(`${identifierPart}+`), $._rx_supplementary)),
+      );
+    },
     regular_expression_modifiers: () => /[ims]+/,
     ...regexpNumericRules,
     ...(unicode ? unicodeRegexpEscapes : ordinaryRegexpEscapes),
@@ -1972,7 +1762,7 @@ function definitions(mode) {
       ),
     control_escape: () => /\\[fnrtv]/,
     ascii_letter: () => /[A-Za-z]/,
-    ...(!unicode ? { _identifier_unicode_escape_sequence: unicodeEscape } : {}),
+    ...(!unicode ? { identifier_unicode_escape_sequence: unicodeEscape } : {}),
     identity_escape: ($) =>
       unicode
         ? choice($.syntax_character, "\\/")
@@ -2016,18 +1806,38 @@ function definitions(mode) {
 }
 
 const regexpModes = ["ordinary", "u", "v"];
+const regexpNames = {
+  identifier_unicode_escape_sequence: "reg_exp_unicode_escape_sequence",
+  set_class_atom: "class_atom",
+  set_class_atom_no_dash: "class_atom_no_dash",
+  set_class_escape: "class_escape",
+};
 
 function regexpRuleName(mode, name) {
   if (Object.hasOwn(regexpNumericRules, name)) mode = "ordinary";
   else if (mode === "v" && Object.hasOwn(unicodeRegexpEscapes, name))
     mode = "u";
-  return `_rx_${mode}_${name}`;
+  return name.startsWith("_") ? `_rx_${mode}${name}` : `rx_${mode}_${name}`;
+}
+
+function regexpSymbols($, mode, rules) {
+  return new Proxy($, {
+    get(_, property) {
+      const name = String(property);
+      if (name.startsWith("public_")) return $[`regex_${name.slice(7)}`];
+      if (!Object.hasOwn(rules, name)) return $[name];
+      const symbol = $[regexpRuleName(mode, name)];
+      return name.startsWith("_")
+        ? symbol
+        : alias(symbol, $[`regex_${regexpNames[name] ?? name}`]);
+    },
+  });
 }
 
 function regexpConflicts($) {
   return [
-    [$._rx_ordinary_nonempty_class_ranges_no_dash],
-    [$._rx_u_nonempty_class_ranges_no_dash],
+    [$.rx_ordinary_nonempty_class_ranges_no_dash],
+    [$.rx_u_nonempty_class_ranges_no_dash],
   ];
 }
 
@@ -2045,17 +1855,51 @@ const regexpRules = {
       ...regexpModes.map((mode) =>
         seq(
           alias($[`_rx_open_${mode}`], "/"),
-          field(
-            "pattern",
-            alias($[regexpRuleName(mode, "pattern")], $.regex_pattern),
-          ),
+          field("pattern", alias($[`rx_${mode}_pattern`], $.regex_pattern)),
         ),
       ),
     ),
-  regex_flags: () => token.immediate(/[dgimsuvy]+/),
+  regex_flags: () => immediate(/[dgimsuvy]+/),
 };
-for (const mode of regexpModes)
-  addModeRules(regexpRules, mode, definitions(mode), regexpRuleName, "regex_");
+for (const mode of regexpModes) {
+  const rules = definitions(mode);
+  for (const [name, build] of Object.entries(rules))
+    regexpRules[regexpRuleName(mode, name)] ??= ($) =>
+      build(regexpSymbols($, mode, rules));
+}
+
+const passThroughRules = [
+  "_expression",
+  "_assignment",
+  "_short_circuit",
+  "_logical_or",
+  "_bitwise_or",
+  "_relational",
+  "_shift",
+  "_exponentiation",
+  "_update",
+  "_left_hand_side",
+  "_new",
+  "_call",
+  "_optional_chain",
+  "_optional_base",
+  "_primary",
+  "_no_in_logical_or",
+  "_argument",
+  "_property_name",
+  "_method_name",
+  "_member_property_identifier",
+  "_name",
+  "_reserved_name",
+  "_private_name",
+  "_numeric_literal",
+  "_escape",
+  "_item",
+  "_inner_item",
+  "_nonempty_statement",
+  "_declaration",
+  "_semicolon",
+];
 
 export default function defineGrammar(goal) {
   const script = goal === "script";
@@ -2065,14 +1909,17 @@ export default function defineGrammar(goal) {
     reserved: {
       global: () => reservedWords,
     },
-    extras: ($) => [$._whitespace, $.comment],
-    conflicts: ($) => [...regexpConflicts($), ...contextConflicts($, script)],
+    extras: ($) => [$._whitespace, $.comment, $._continued],
+    inline: ($) => passThroughRules.map((name) => $[name]),
+    conflicts: ($) => [
+      ...regexpConflicts($),
+      ...javascriptConflicts($, script),
+    ],
     externals: ($) => [
-      $._enter_generator,
-      $._enter_async_generator,
-      $._restore_generator,
-      $._generator_await,
-      $._generator_yield,
+      ...scopeTokens($, script),
+      $._await,
+      $._yield,
+      $._return,
       $._source_start,
       $._hashbang_start,
       $._unicode_identifier,
@@ -2081,9 +1928,11 @@ export default function defineGrammar(goal) {
       $._simple_escape,
       $._optional_chain_operator,
       $._rx_source_character,
-      $._rx_supplementary,
+      $._rx_name_start,
+      $._rx_name_part,
       $._single_string,
       $._double_string,
+      $._continued,
       $._whitespace,
       $._line_comment_start,
       $._block_comment_start,
@@ -2100,20 +1949,17 @@ export default function defineGrammar(goal) {
       $._asi,
       $._restricted_operand,
       $._expression_start,
-      $._concise_start,
+      $._end,
       $._async_declaration_start,
       $._postfix_increment,
       $._postfix_decrement,
-      $._arrow,
-      $._async_arrow,
-      $._async_list_start,
       $._async_list_end,
       $._arrow_saved,
       $._arrow_restored,
       $._async_modifier,
       $._async_list_word,
+      $._async_inner_list_word,
       $._do_semicolon,
-      $._closed,
       $.private_identifier,
       $._escaped_private_start,
       $._private_name_text,
@@ -2122,22 +1968,14 @@ export default function defineGrammar(goal) {
       $._identifier_end,
       ...(script
         ? [
-            $._generator_await_name,
-            $._ordinary_list_start,
-            $._ordinary_list_end,
-            $._pause_list,
-            $._resume_list,
-            $._list_yield_word,
-            $._list_yield_start,
+            $._await_word,
             $._escaped_await_start,
-            $._sloppy_binding_word,
-            $._sloppy_binding_start,
-            $._sloppy_yield_word,
-            $._sloppy_yield_start,
+            $._sloppy_word,
+            $._escaped_sloppy_start,
             $._with_statement_keyword,
-            $._function_scope,
-            $._class_scope,
-            $._scope_end,
+            $._strict_body,
+            $._strict_class,
+            $._strict_end,
             $._annex_function_start,
             $._annex_initializer,
             $._non_strict,
@@ -2146,7 +1984,12 @@ export default function defineGrammar(goal) {
             "let",
             $._for_let_start,
           ]
-        : [$._default_expression_start, $._default_declaration_start]),
+        : [
+            $._default_expression_start,
+            $._default_declaration_start,
+            "with",
+            "from",
+          ]),
       $._for_of_start,
       $._for_async_of_start,
       $._word_boundary,
@@ -2168,14 +2011,10 @@ export default function defineGrammar(goal) {
       $._error_sentinel,
       ...regexpExternals($),
       "(",
-      "=",
-      ",",
-      "with",
-      "from",
       "[",
-      "{",
       "*",
       "/",
+      "in",
       "instanceof",
     ],
     rules: {
@@ -2183,13 +2022,12 @@ export default function defineGrammar(goal) {
         seq(
           choice($._source_start, $.hashbang_comment),
           repeat(
-            script
-              ? $._script__item
-              : choice(
-                  $.export_declaration,
-                  $.import_declaration,
-                  $._module__item,
-                ),
+            choice(
+              ...(script ? [] : [$.export_declaration, $.import_declaration]),
+              $._item,
+              $.empty_statement,
+              $._misplaced_return,
+            ),
           ),
         ),
       hashbang_comment: ($) =>
@@ -2218,64 +2056,59 @@ export default function defineGrammar(goal) {
         seq(".", field("property", $._identifier_name)),
       _member_property_identifier: ($) =>
         choice($._identifier_name, $._private_name),
-      _identifier_name: ($) =>
-        choice(
-          script ? $._ordinary__identifier : $._identifier,
-          $._reserved_name,
-        ),
+      _identifier_name: ($) => choice($._name, $._reserved_name),
       _reserved_name: ($) =>
         choice(
-          alias($._escaped_reserved_identifier, $.identifier),
+          alias($.escaped_reserved_identifier, $.identifier),
           ...reservedWords.map((word) => alias(word, $.identifier)),
         ),
       _semicolon: ($) => choice(";", $._asi),
-      _closed_semicolon: ($) => seq(optional($._closed), $._semicolon),
-      [script ? "_base_binding_identifier" : "_binding_identifier"]: ($) =>
+      _name: ($) =>
         choice(
           $.identifier,
+          alias($._unicode_identifier, $.identifier),
+          ...(script
+            ? [
+                alias($._sloppy_word, $.identifier),
+                alias($.escaped_sloppy, $.identifier),
+              ]
+            : []),
           prec(-1, alias($._async_modifier, $.identifier)),
-          alias($._escaped_identifier, $.identifier),
+          alias($.escaped_identifier, $.identifier),
           ...["as", "from", "get", "meta", "of", "set", "target"].map((name) =>
             alias(name, $.identifier),
           ),
         ),
-      ...generatorRules(script),
-      ...createContextRules(script),
-
-      _escaped_identifier: ($) =>
+      _binding_identifier: ($) =>
         choice(
-          $._unicode_identifier,
-          seq($._escaped_identifier_start, $._identifier_body),
+          $._name,
+          ...(script
+            ? [
+                alias($._await_word, $.identifier),
+                alias($.escaped_await, $.identifier),
+              ]
+            : []),
         ),
-      _escaped_reserved_identifier: ($) =>
+      ...javascriptRules(script),
+
+      escaped_identifier: ($) =>
+        seq($._escaped_identifier_start, $._identifier_body),
+      escaped_reserved_identifier: ($) =>
         seq($._escaped_reserved_identifier_start, $._identifier_body),
       ...(script
         ? {
-            _escaped_await: ($) =>
+            escaped_await: ($) =>
               seq($._escaped_await_start, $._identifier_body),
-            _sloppy_binding: ($) =>
-              choice(
-                $._sloppy_binding_word,
-                seq($._sloppy_binding_start, $._identifier_body),
-              ),
-            _list_yield_name: ($) =>
-              choice(
-                $._list_yield_word,
-                seq($._list_yield_start, $._identifier_body),
-              ),
-            _sloppy_yield: ($) =>
-              choice(
-                $._sloppy_yield_word,
-                seq($._sloppy_yield_start, $._identifier_body),
-              ),
+            escaped_sloppy: ($) =>
+              seq($._escaped_sloppy_start, $._identifier_body),
           }
         : {}),
       _private_name: ($) =>
         choice(
           $.private_identifier,
-          alias($._escaped_private, $.private_identifier),
+          alias($.escaped_private, $.private_identifier),
         ),
-      _escaped_private: ($) =>
+      escaped_private: ($) =>
         seq(
           $._escaped_private_start,
           field("part", alias($._private_name_text, $.identifier_text)),
@@ -2289,17 +2122,13 @@ export default function defineGrammar(goal) {
           "part",
           choice(
             $.identifier_text,
-            alias($._identifier_escape, $.escape_sequence),
+            alias($.identifier_escape, $.escape_sequence),
           ),
         ),
-      _identifier_escape: ($) =>
+      identifier_escape: ($) =>
         seq(alias($._identifier_escape_start, "\\u"), unicodeEscapeValue($)),
       identifier: () => word,
-      ...(!script
-        ? {
-            _identifier: ($) => $._binding_identifier,
-          }
-        : {}),
+      _unmatchable: () => /[^\s\S]/,
       ...lexical,
       ...(script
         ? {

@@ -116,9 +116,12 @@ for (const [goal, language] of Object.entries({ js_module, js_script })) {
 
   test(`${goal}: number and string escape captures cover the individual source leaves`, () => {
     const parser = createParser(language);
+    const script = language === js_script;
     const root = parser.parse(
-      String.raw`0xCA_FEn; 1.25E-3; "\u{1F600}\u0041\x41\n";`,
+      String.raw`0xCA_FEn; 1.25E-3; "\u{1F600}\u0041\x41\n";` +
+        (script ? String.raw` "\123\8";` : ""),
     ).rootNode;
+    assert.equal(root.hasError, false);
     const captures = new Parser.Query(
       language,
       language.HIGHLIGHTS_QUERY,
@@ -127,7 +130,18 @@ for (const [goal, language] of Object.entries({ js_module, js_script })) {
       ["number", ["0x", "CA", "_", "FE", "n", "1", ".", "25", "E", "-", "3"]],
       [
         "string.escape",
-        ["\\u", "{", "1F600", "}", "\\u", "0041", "\\x", "41", "\\n"],
+        [
+          "\\u",
+          "{",
+          "1F600",
+          "}",
+          "\\u",
+          "0041",
+          "\\x",
+          "41",
+          "\\n",
+          ...(script ? ["\\", "123", "\\8"] : []),
+        ],
       ],
     ]) {
       const nodes = captures

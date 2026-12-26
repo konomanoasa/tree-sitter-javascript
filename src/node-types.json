@@ -3257,10 +3257,6 @@
           {
             "type": "hex4_digits",
             "named": true
-          },
-          {
-            "type": "octal_escape_digits",
-            "named": true
           }
         ]
       }
@@ -11169,10 +11165,6 @@
   {
     "type": "null",
     "named": false
-  },
-  {
-    "type": "octal_escape_digits",
-    "named": true
   },
   {
     "type": "of",

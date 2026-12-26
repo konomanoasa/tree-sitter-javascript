@@ -242,10 +242,6 @@ typedef struct {
   bool has_inner_slash;
 } RegexpState;
 
-static inline bool is_octal_digit(int32_t character) {
-  return character >= '0' && character <= '7';
-}
-
 static inline bool is_ascii_letter(int32_t character) {
   return (character >= 'A' && character <= 'Z') ||
     (character >= 'a' && character <= 'z');
@@ -271,22 +267,8 @@ static inline bool emit(TSLexer *lexer, const bool *valid, enum Token token) {
   return true;
 }
 
-static inline bool
-scan_escape(TSLexer *lexer, const bool *valid, bool sloppy_string) {
-  advance(lexer);
+static inline bool scan_escape(TSLexer *lexer, const bool *valid) {
   if (!source_character(lexer)) return false;
-  if (sloppy_string && is_ascii_digit(lexer->lookahead)) {
-    int32_t first = lexer->lookahead;
-    lexer->mark_end(lexer);
-    advance(lexer);
-    if (
-      is_octal_digit(first) &&
-      (first != '0' || is_ascii_digit(lexer->lookahead))
-    )
-      return emit(lexer, valid, STRING_OCTAL_START);
-    lexer->mark_end(lexer);
-    return emit(lexer, valid, SIMPLE_ESCAPE);
-  }
   if (take(lexer, 'u')) {
     lexer->mark_end(lexer);
     uint32_t value;
@@ -1219,6 +1201,23 @@ static inline bool scan_comment_marker(
 }
 
 #ifdef ECMASCRIPT_SCRIPT
+static inline bool is_octal_digit(int32_t character) {
+  return character >= '0' && character <= '7';
+}
+
+static inline bool
+scan_numeric_string_escape(TSLexer *lexer, const bool *valid) {
+  int32_t first = lexer->lookahead;
+  lexer->mark_end(lexer);
+  advance(lexer);
+  if (
+    is_octal_digit(first) && (first != '0' || is_ascii_digit(lexer->lookahead))
+  )
+    return emit(lexer, valid, STRING_OCTAL_START);
+  lexer->mark_end(lexer);
+  return emit(lexer, valid, SIMPLE_ESCAPE);
+}
+
 static inline bool scan_legacy_integer(TSLexer *lexer, const bool *valid) {
   advance(lexer);
   if (!is_ascii_digit(lexer->lookahead)) return false;
@@ -1604,16 +1603,17 @@ scan_javascript(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
     if (!expects_javascript(valid)) return false;
     scanner->regexp = (RegexpState){0};
   }
-  if (valid[SIMPLE_ESCAPE] && lexer->lookahead == '\\')
-    return scan_escape(
-      lexer,
-      valid,
+  if (valid[SIMPLE_ESCAPE] && take(lexer, '\\')) {
 #ifdef ECMASCRIPT_SCRIPT
-      !scanner->strict && (valid[SINGLE_STRING] || valid[DOUBLE_STRING])
-#else
-      false
+    if (
+      !scanner->strict &&
+      (valid[SINGLE_STRING] || valid[DOUBLE_STRING]) &&
+      is_ascii_digit(lexer->lookahead)
+    )
+      return scan_numeric_string_escape(lexer, valid);
 #endif
-    );
+    return scan_escape(lexer, valid);
+  }
   if (valid[TEMPLATE_CHARS]) return template_token(lexer);
   if (valid[SIMPLE_ESCAPE]) return string_token(lexer, valid);
   uint32_t value;

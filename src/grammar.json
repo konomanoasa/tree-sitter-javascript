@@ -14389,17 +14389,6 @@
         }
       }
     },
-    "octal_escape_digits": {
-      "type": "IMMEDIATE_TOKEN",
-      "content": {
-        "type": "PREC",
-        "value": -1,
-        "content": {
-          "type": "PATTERN",
-          "value": "[0-3][0-7]{0,2}|[4-7][0-7]?"
-        }
-      }
-    },
     "escape_sequence": {
       "type": "CHOICE",
       "members": [
@@ -14421,28 +14410,6 @@
               "content": {
                 "type": "SYMBOL",
                 "name": "hex2_digits"
-              }
-            }
-          ]
-        },
-        {
-          "type": "SEQ",
-          "members": [
-            {
-              "type": "ALIAS",
-              "content": {
-                "type": "SYMBOL",
-                "name": "_string_octal_start"
-              },
-              "named": false,
-              "value": "\\"
-            },
-            {
-              "type": "FIELD",
-              "name": "value",
-              "content": {
-                "type": "SYMBOL",
-                "name": "octal_escape_digits"
               }
             }
           ]
@@ -20218,10 +20185,6 @@
     {
       "type": "SYMBOL",
       "name": "_string_hex_start"
-    },
-    {
-      "type": "SYMBOL",
-      "name": "_string_octal_start"
     },
     {
       "type": "SYMBOL",

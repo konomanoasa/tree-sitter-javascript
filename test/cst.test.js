@@ -37,6 +37,23 @@ test("node metadata requires numeric digits, expression operands, member propert
   }
 });
 
+test("only Script exposes octal_escape_digits as an escape_sequence value", () => {
+  for (const { types, octal } of [
+    { types: moduleTypes, octal: false },
+    { types: scriptTypes, octal: true },
+  ]) {
+    const sequence = types.find((node) => node.type === "escape_sequence");
+    const value = sequence?.fields?.value;
+    assert.ok(value);
+    for (const nodes of [types, value.types]) {
+      assert.equal(
+        nodes.some((node) => node.named && node.type === "octal_escape_digits"),
+        octal,
+      );
+    }
+  }
+});
+
 test("Script metadata gives each branch and labelled body of Annex B functions one node", () => {
   for (const { type, field, required } of [
     { type: "if_statement", field: "consequence", required: true },

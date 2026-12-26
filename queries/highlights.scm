@@ -263,14 +263,12 @@
     !value)
   (invalid_escape_sequence)
   (hex2_digits)
-  (octal_escape_digits)
   (hex4_digits)
   (code_point)
 ] @string.escape
 
 (escape_sequence
   [
-    "\\"
     "{"
     "}"
   ] @string.escape)

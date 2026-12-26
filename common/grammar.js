@@ -1344,14 +1344,9 @@ const lexical = {
   _escape: ($) =>
     choice(alias($._simple_escape, $.escape_sequence), $.escape_sequence),
   hex2_digits: () => immediate(/[0-9a-fA-F]{2}/),
-  octal_escape_digits: () => immediate(/[0-3][0-7]{0,2}|[4-7][0-7]?/),
   escape_sequence: ($) =>
     choice(
       seq(alias($._string_hex_start, "\\x"), field("value", $.hex2_digits)),
-      seq(
-        alias($._string_octal_start, "\\"),
-        field("value", $.octal_escape_digits),
-      ),
       seq(alias($._string_unicode_start, "\\u"), unicodeEscapeValue($)),
     ),
   boolean: () => choice("true", "false"),
@@ -2002,7 +1997,7 @@ export default function defineGrammar(goal) {
       $._octal_run,
       $._binary_run,
       $._string_hex_start,
-      $._string_octal_start,
+      ...(script ? [$._string_octal_start] : []),
       $._string_unicode_start,
       $.hex4_digits,
       $.code_point,
@@ -2146,6 +2141,15 @@ export default function defineGrammar(goal) {
                     alias($._legacy_decimal_integer, $.decimal_digits),
                     $._decimal_suffix,
                   ),
+                ),
+              ),
+            octal_escape_digits: () => immediate(/[0-3][0-7]{0,2}|[4-7][0-7]?/),
+            escape_sequence: ($) =>
+              choice(
+                lexical.escape_sequence($),
+                seq(
+                  alias($._string_octal_start, "\\"),
+                  field("value", $.octal_escape_digits),
                 ),
               ),
           }

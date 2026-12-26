@@ -145,11 +145,11 @@ enum ts_symbol_identifiers {
   anon_sym_0b = 123,
   anon_sym_0B = 124,
   sym_hex2_digits = 125,
-  sym_octal_escape_digits = 126,
-  anon_sym_DQUOTE = 127,
-  anon_sym_DQUOTE2 = 128,
-  anon_sym_SQUOTE = 129,
-  anon_sym_SQUOTE2 = 130,
+  anon_sym_DQUOTE = 126,
+  anon_sym_DQUOTE2 = 127,
+  anon_sym_SQUOTE = 128,
+  anon_sym_SQUOTE2 = 129,
+  sym_octal_escape_digits = 130,
   sym_regex_flags = 131,
   anon_sym_BSLASHb = 132,
   anon_sym_BSLASHB = 133,
@@ -954,11 +954,11 @@ static const char * const ts_symbol_names[] = {
   [anon_sym_0b] = "0b",
   [anon_sym_0B] = "0B",
   [sym_hex2_digits] = "hex2_digits",
-  [sym_octal_escape_digits] = "octal_escape_digits",
   [anon_sym_DQUOTE] = "\"",
   [anon_sym_DQUOTE2] = "\"",
   [anon_sym_SQUOTE] = "'",
   [anon_sym_SQUOTE2] = "'",
+  [sym_octal_escape_digits] = "octal_escape_digits",
   [sym_regex_flags] = "regex_flags",
   [anon_sym_BSLASHb] = "\\b",
   [anon_sym_BSLASHB] = "\\B",
@@ -1763,11 +1763,11 @@ static const TSSymbol ts_symbol_map[] = {
   [anon_sym_0b] = anon_sym_0b,
   [anon_sym_0B] = anon_sym_0B,
   [sym_hex2_digits] = sym_hex2_digits,
-  [sym_octal_escape_digits] = sym_octal_escape_digits,
   [anon_sym_DQUOTE] = anon_sym_DQUOTE,
   [anon_sym_DQUOTE2] = anon_sym_DQUOTE,
   [anon_sym_SQUOTE] = anon_sym_SQUOTE,
   [anon_sym_SQUOTE2] = anon_sym_SQUOTE,
+  [sym_octal_escape_digits] = sym_octal_escape_digits,
   [sym_regex_flags] = sym_regex_flags,
   [anon_sym_BSLASHb] = anon_sym_BSLASHb,
   [anon_sym_BSLASHB] = anon_sym_BSLASHB,
@@ -2950,10 +2950,6 @@ static const TSSymbolMetadata ts_symbol_metadata[] = {
     .visible = true,
     .named = true,
   },
-  [sym_octal_escape_digits] = {
-    .visible = true,
-    .named = true,
-  },
   [anon_sym_DQUOTE] = {
     .visible = true,
     .named = false,
@@ -2969,6 +2965,10 @@ static const TSSymbolMetadata ts_symbol_metadata[] = {
   [anon_sym_SQUOTE2] = {
     .visible = true,
     .named = false,
+  },
+  [sym_octal_escape_digits] = {
+    .visible = true,
+    .named = true,
   },
   [sym_regex_flags] = {
     .visible = true,
@@ -13657,11 +13657,11 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (eof) ADVANCE(54);
       ADVANCE_MAP(
         '!', 134,
-        '"', 164,
+        '"', 161,
         '$', 139,
         '%', 129,
         '&', 99,
-        '\'', 166,
+        '\'', 163,
         '(', 76,
         ')', 77,
         '*', 124,
@@ -14125,9 +14125,9 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
     case 1:
       ADVANCE_MAP(
         '!', 134,
-        '"', 163,
+        '"', 160,
         '&', 10,
-        '\'', 165,
+        '\'', 162,
         '(', 76,
         ')', 77,
         '*', 124,
@@ -14173,10 +14173,10 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
     case 3:
       ADVANCE_MAP(
         '!', 23,
-        '"', 164,
+        '"', 161,
         '%', 130,
         '&', 102,
-        '\'', 166,
+        '\'', 163,
         '(', 76,
         ')', 77,
         '*', 125,
@@ -14258,8 +14258,8 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
         '|', 94,
         '}', 82,
       );
-      if (('0' <= lookahead && lookahead <= '3')) ADVANCE(162);
-      if (('4' <= lookahead && lookahead <= '7')) ADVANCE(161);
+      if (('0' <= lookahead && lookahead <= '3')) ADVANCE(166);
+      if (('4' <= lookahead && lookahead <= '7')) ADVANCE(165);
       if (set_contains(sym_identifier_character_set_1, 380, lookahead)) ADVANCE(143);
       END_STATE();
     case 6:
@@ -14659,8 +14659,8 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (eof) ADVANCE(54);
       ADVANCE_MAP(
         '!', 134,
-        '"', 163,
-        '\'', 165,
+        '"', 160,
+        '\'', 162,
         '(', 76,
         ')', 77,
         '*', 124,
@@ -15073,27 +15073,27 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       ACCEPT_TOKEN(sym_hex2_digits);
       END_STATE();
     case 160:
-      ACCEPT_TOKEN(sym_octal_escape_digits);
-      END_STATE();
-    case 161:
-      ACCEPT_TOKEN(sym_octal_escape_digits);
-      if (('0' <= lookahead && lookahead <= '7')) ADVANCE(160);
-      END_STATE();
-    case 162:
-      ACCEPT_TOKEN(sym_octal_escape_digits);
-      if (('0' <= lookahead && lookahead <= '7')) ADVANCE(161);
-      END_STATE();
-    case 163:
       ACCEPT_TOKEN(anon_sym_DQUOTE);
       END_STATE();
-    case 164:
+    case 161:
       ACCEPT_TOKEN(anon_sym_DQUOTE2);
       END_STATE();
-    case 165:
+    case 162:
       ACCEPT_TOKEN(anon_sym_SQUOTE);
       END_STATE();
-    case 166:
+    case 163:
       ACCEPT_TOKEN(anon_sym_SQUOTE2);
+      END_STATE();
+    case 164:
+      ACCEPT_TOKEN(sym_octal_escape_digits);
+      END_STATE();
+    case 165:
+      ACCEPT_TOKEN(sym_octal_escape_digits);
+      if (('0' <= lookahead && lookahead <= '7')) ADVANCE(164);
+      END_STATE();
+    case 166:
+      ACCEPT_TOKEN(sym_octal_escape_digits);
+      if (('0' <= lookahead && lookahead <= '7')) ADVANCE(165);
       END_STATE();
     case 167:
       ACCEPT_TOKEN(sym_regex_flags);
@@ -23443,11 +23443,11 @@ static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
     [anon_sym_PLUS] = ACTIONS(1),
     [anon_sym_DASH] = ACTIONS(1),
     [sym__nonzero_run] = ACTIONS(1),
-    [sym_octal_escape_digits] = ACTIONS(1),
     [anon_sym_DQUOTE] = ACTIONS(1),
     [anon_sym_DQUOTE2] = ACTIONS(1),
     [anon_sym_SQUOTE] = ACTIONS(1),
     [anon_sym_SQUOTE2] = ACTIONS(1),
+    [sym_octal_escape_digits] = ACTIONS(1),
     [sym_regex_flags] = ACTIONS(1),
     [anon_sym_BSLASHb] = ACTIONS(1),
     [anon_sym_BSLASHB] = ACTIONS(1),

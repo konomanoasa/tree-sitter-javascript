@@ -1,5 +1,18 @@
 import data from "./properties.json" with { type: "json" };
-import { characterClass, withCharacters } from "./ranges.js";
+import { characterClass, mergeRanges, withCharacters } from "./ranges.js";
+
+export const lineTerminators = [
+  [0x0a, 0x0a],
+  [0x0d, 0x0d],
+  [0x2028, 0x2029],
+];
+export const whitespace = mergeRanges([
+  ...data.properties.Space_Separator,
+  ...lineTerminators,
+  [0x09, 0x09],
+  [0x0b, 0x0c],
+  [0xfeff, 0xfeff],
+]);
 
 export const identifierStart = withCharacters(data.properties.ID_Start, {
   add: "$_",

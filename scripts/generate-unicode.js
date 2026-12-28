@@ -5,6 +5,7 @@ const output = new URL("../unicode/properties.json", import.meta.url);
 const version = "18.0.0";
 const sources = [
   `https://www.unicode.org/Public/${version}/ucd/DerivedCoreProperties.txt`,
+  `https://www.unicode.org/Public/${version}/ucd/extracted/DerivedGeneralCategory.txt`,
 ];
 
 async function readUcd(source) {
@@ -33,10 +34,11 @@ const check = process.argv[2] === "--check";
 if (process.argv.length !== (check ? 3 : 2))
   throw new Error("Usage: node scripts/generate-unicode.js [--check]");
 
-const core = await readUcd(sources[0]);
+const [core, categories] = await Promise.all(sources.map(readUcd));
 const properties = {
   ID_Continue: propertyRanges(core, /^ID_Continue$/),
   ID_Start: propertyRanges(core, /^ID_Start$/),
+  Space_Separator: propertyRanges(categories, /^Zs$/),
 };
 const data = { version, sources, properties };
 const json = JSON.stringify(data, null, 2).replace(

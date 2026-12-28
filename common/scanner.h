@@ -33,20 +33,11 @@ static inline bool source_character(TSLexer *lexer) {
 }
 
 static inline bool line_end(int32_t c) {
-  return c == '\r' || c == '\n' || c == 0x2028 || c == 0x2029;
+  return set_contains(line_terminators, LENGTH(line_terminators), c);
 }
 
 static inline bool whitespace(int32_t c) {
-  if (c < 0xa0) return c == ' ' || (c >= '\t' && c <= '\r');
-  return c == 0xa0 ||
-    c == 0x1680 ||
-    (c >= 0x2000 && c <= 0x200a) ||
-    c == 0x2028 ||
-    c == 0x2029 ||
-    c == 0x202f ||
-    c == 0x205f ||
-    c == 0x3000 ||
-    c == 0xfeff;
+  return set_contains(whitespace_ranges, LENGTH(whitespace_ranges), c);
 }
 
 static inline unsigned identifier_kind(uint32_t c) {

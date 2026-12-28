@@ -3,11 +3,11 @@
   "grammars": [
     {
       "name": "js_module",
-      "title": "JavaScript (Module)",
-      "scope": "source.js",
+      "title": "ECMAScript Module",
+      "scope": "source.js_module",
       "path": ".",
       "file-types": ["js"],
-      "highlights": ["queries/highlights.scm", "queries/js_module/highlights.scm"],
+      "highlights": "queries/highlights.scm",
       "external-files": [
         "common/grammar.js",
         "common/scanner.h",
@@ -20,10 +20,10 @@
     },
     {
       "name": "js_script",
-      "title": "JavaScript (Script)",
-      "scope": "source.js.script",
+      "title": "ECMAScript Script",
+      "scope": "source.js_script",
       "path": "js_script",
-      "highlights": ["queries/highlights.scm", "queries/js_script/highlights.scm"],
+      "highlights": "js_script/queries/highlights.scm",
       "external-files": [
         "common/grammar.js",
         "common/scanner.h",

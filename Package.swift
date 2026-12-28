@@ -19,9 +19,8 @@ let package = Package(
         "src/parser.c", "src/scanner.c",
         "js_script/src/parser.c", "js_script/src/scanner.c",
       ],
-      resources: [.copy("queries")],
-      publicHeadersPath: "bindings/swift",
-      cSettings: [.headerSearchPath("src")]
+      resources: [.copy("bindings/swift/queries")],
+      publicHeadersPath: "bindings/swift"
     ),
     .testTarget(
       name: "TreeSitterJavascriptTests",

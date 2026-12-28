@@ -11,7 +11,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tokens from "../common/tokens.json" with { type: "json" };
-import { identifierContinue, identifierStart } from "../unicode/characters.js";
+import {
+  identifierContinue,
+  identifierStart,
+  lineTerminators,
+  whitespace,
+} from "../unicode/characters.js";
 import { identifierTable, rangeRows } from "../unicode/ranges.js";
 
 export const root = resolve(import.meta.dirname, "..");
@@ -37,16 +42,18 @@ export const grammars = configuration.grammars.map((grammar) => {
     "external-files": externalFiles,
   } = grammar;
   if (
-    ![name, path, scope].every(
+    ![name, path, scope, highlights].every(
       (value) => typeof value === "string" && value.length > 0,
     )
   )
-    throw new Error("Each grammar requires a name, path and scope.");
+    throw new Error(
+      "Each grammar requires a name, path, scope and highlights file.",
+    );
   return {
     name,
     path,
     scope,
-    highlights: [].concat(highlights ?? []),
+    highlights,
     externalFiles: externalFiles ?? [],
   };
 });
@@ -122,6 +129,13 @@ export function createTreeSitter() {
     [Symbol.dispose]: close,
     run(args, options = {}) {
       if (closed) throw new Error("Tree-sitter runner is closed.");
+      if (
+        (args[0] === "test" || args[0] === "t") &&
+        args.some((arg) => arg === "--update" || /^-[dD0rh]*u/.test(arg))
+      )
+        throw new Error(
+          "Corpus updates are disabled. Edit test/corpus manually.",
+        );
       return spawnSync(treeSitterExecutable(), args, {
         cwd: root,
         encoding: "utf8",
@@ -180,10 +194,18 @@ function tokenHeader({ name, externals, reserved }) {
     `#define ${guard}`,
     "",
     "#include <stdint.h>",
+    '#include "tree_sitter/parser.h"',
     "",
     "enum Token {",
     ...externals.map((external) => `  ${tokenName(external)},`),
     "  TOKEN_COUNT,",
+    "};",
+    "",
+    "static const TSCharacterRange line_terminators[] = {",
+    ...rangeRows(lineTerminators),
+    "};",
+    "static const TSCharacterRange whitespace_ranges[] = {",
+    ...rangeRows(whitespace),
     "};",
     "",
     `static const unsigned char ascii_identifier_kind[] = {${ascii.join(", ")}};`,
@@ -233,6 +255,15 @@ export function generateParsers(outputRoot = root) {
       readFileSync(join(output, "grammar.json"), "utf8"),
     );
     writeFileSync(join(output, "tokens.h"), tokenHeader(generated));
+    cpSync(
+      join(root, grammar.highlights),
+      join(
+        outputRoot,
+        "bindings/swift/queries",
+        grammar.name,
+        "highlights.scm",
+      ),
+    );
   }
 }
 
@@ -265,8 +296,7 @@ function testCorpus(runner, args) {
   if (
     args.some(
       (arg) =>
-        ["--debug-graph", "--open-log"].includes(arg) ||
-        /^-[d0rhu]*D/.test(arg),
+        ["--debug-graph", "--open-log"].includes(arg) || /^-[d0rh]*D/.test(arg),
     )
   ) {
     throw new Error("Use tree-sitter test directly to keep debug output.");
@@ -275,16 +305,17 @@ function testCorpus(runner, args) {
   copyFiles(
     [
       "package.json",
-      ...grammars.flatMap(({ path, externalFiles }) => [
+      ...grammars.flatMap(({ path, externalFiles, highlights }) => [
         join(path, "grammar.js"),
         join(path, "src"),
         ...externalFiles,
+        highlights,
       ]),
+      "test/corpus",
       "tree-sitter.json",
     ],
     cwd,
   );
-  symlinkSync(join(root, "test"), join(cwd, "test"), "junction");
   return resultStatus(runner.run(["test", ...args], { cwd, stdio: "inherit" }));
 }
 
@@ -314,31 +345,23 @@ function fuzzParsers(runner, args) {
 }
 
 function checkQueries() {
-  const config = JSON.parse(
-    readFileSync(join(root, ".tsqueryrc.json"), "utf8"),
+  const result = spawnSync(
+    "ts_query_ls",
+    [
+      "check",
+      "--format",
+      "--config",
+      readFileSync(join(root, ".tsqueryrc.json"), "utf8"),
+      ...grammars.map(({ highlights }) => highlights),
+    ],
+    {
+      cwd: root,
+      timeout: queryTimeoutMs,
+      killSignal: "SIGKILL",
+      stdio: "inherit",
+    },
   );
-  for (const { name, highlights } of grammars) {
-    const parser_aliases = { ...config.parser_aliases, queries: name };
-    const result = spawnSync(
-      "ts_query_ls",
-      [
-        "check",
-        "--format",
-        "--config",
-        JSON.stringify({ ...config, parser_aliases }),
-        ...highlights,
-      ],
-      {
-        cwd: root,
-        timeout: queryTimeoutMs,
-        killSignal: "SIGKILL",
-        stdio: "inherit",
-      },
-    );
-    const status = resultStatus(result, "ts_query_ls");
-    if (status !== 0) return status;
-  }
-  return 0;
+  return resultStatus(result, "ts_query_ls");
 }
 
 function main(args) {
@@ -366,8 +389,6 @@ function main(args) {
   );
 }
 
-if (import.meta.main === undefined)
-  throw new Error("Node.js 24.21.0 or later is required.");
 if (import.meta.main) {
   try {
     process.exitCode = main(process.argv.slice(2));

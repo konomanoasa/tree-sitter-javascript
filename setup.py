@@ -20,7 +20,6 @@ setup(
                 "src/parser.c",
                 "src/scanner.c",
             ],
-            include_dirs=["src", "js_script/src"],
             depends=[
                 "common/scanner.h",
                 "js_script/src/tokens.h",

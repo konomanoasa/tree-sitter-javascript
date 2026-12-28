@@ -481,10 +481,10 @@ test("The CLI highlights Module and Script source by leaf with the selected scop
     ["i", "variable"],
     ["]})", "punctuation.bracket"],
   ];
-  for (const scope of ["source.js", "source.js.script"])
+  for (const scope of ["source.js_module", "source.js_script"])
     check(scope, memberRoles);
-  for (const segments of cases) check("source.js", segments);
-  check("source.js.script", [
+  for (const segments of cases) check("source.js_module", segments);
+  check("source.js_script", [
     ["with", "keyword"],
     [" "],
     ["(", "punctuation.bracket"],

@@ -3,11 +3,10 @@ from importlib.resources import files
 from .binding import language_js_module, language_js_script
 
 _queries = files(__package__).joinpath("queries")
-_common = _queries.joinpath("highlights.scm").read_text("utf-8")
-HIGHLIGHTS_QUERY_JS_MODULE: str = _common + _queries.joinpath(
+HIGHLIGHTS_QUERY_JS_MODULE: str = _queries.joinpath(
     "js_module/highlights.scm"
 ).read_text("utf-8")
-HIGHLIGHTS_QUERY_JS_SCRIPT: str = _common + _queries.joinpath(
+HIGHLIGHTS_QUERY_JS_SCRIPT: str = _queries.joinpath(
     "js_script/highlights.scm"
 ).read_text("utf-8")
 

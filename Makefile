@@ -18,7 +18,6 @@ STATIC := $(BUILD)/lib$(NAME).a
 PC := $(BUILD)/$(NAME).pc
 HEADER := tree_sitter/$(NAME).h
 QUERYDIR := $(DATADIR)/tree-sitter/queries
-QUERIES := $(BUILD)/js_module-highlights.scm $(BUILD)/js_script-highlights.scm
 ABI := $(shell sed -n 's/^\#define LANGUAGE_VERSION //p' src/parser.c)
 MAJOR := $(firstword $(subst ., ,$(VERSION)))
 MACHINE := $(shell $(CC) -dumpmachine)
@@ -40,7 +39,7 @@ else
 endif
 
 .PHONY: all install uninstall clean test $(PC)
-all: $(STATIC) $(BUILD)/$(SHARED) $(PC) $(QUERIES)
+all: $(STATIC) $(BUILD)/$(SHARED) $(PC)
 
 $(BUILD):
 	mkdir -p $@
@@ -61,9 +60,6 @@ $(STATIC): $(OBJECTS)
 $(BUILD)/$(SHARED): $(OBJECTS)
 	$(CC) $(LDFLAGS) $(SHARED_FLAGS) $^ $(LDLIBS) -o $@
 
-$(QUERIES): $(BUILD)/%-highlights.scm: queries/highlights.scm queries/%/highlights.scm | $(BUILD)
-	cat $^ > $@
-
 $(PC): bindings/c/$(NAME).pc.in | $(BUILD)
 	sed -e 's|@PREFIX@|$(PREFIX)|g' \
 	    -e 's|@LIBDIR@|$(LIBDIR)|g' \
@@ -78,8 +74,8 @@ install: all
 	install -m644 $(PC) "$(DESTDIR)$(PCLIBDIR)/$(NAME).pc"
 	install -m644 $(STATIC) "$(DESTDIR)$(LIBDIR)/lib$(NAME).a"
 	install -d "$(DESTDIR)$(QUERYDIR)/js_module" "$(DESTDIR)$(QUERYDIR)/js_script"
-	install -m644 $(BUILD)/js_module-highlights.scm "$(DESTDIR)$(QUERYDIR)/js_module/highlights.scm"
-	install -m644 $(BUILD)/js_script-highlights.scm "$(DESTDIR)$(QUERYDIR)/js_script/highlights.scm"
+	install -m644 queries/highlights.scm "$(DESTDIR)$(QUERYDIR)/js_module/highlights.scm"
+	install -m644 js_script/queries/highlights.scm "$(DESTDIR)$(QUERYDIR)/js_script/highlights.scm"
 ifdef SONAME
 	install -m755 $(BUILD)/$(SHARED) "$(DESTDIR)$(LIBDIR)/$(VERSIONED)"
 	ln -sf $(VERSIONED) "$(DESTDIR)$(LIBDIR)/$(SONAME)"
@@ -101,7 +97,7 @@ else
 endif
 
 clean:
-	$(RM) $(OBJECTS) $(STATIC) $(BUILD)/$(SHARED) $(BUILD)/$(SHARED).a $(PC) $(QUERIES)
+	$(RM) $(OBJECTS) $(STATIC) $(BUILD)/$(SHARED) $(BUILD)/$(SHARED).a $(PC)
 
 test:
 	$(NODE) scripts/tree-sitter.js test-corpus --rebuild

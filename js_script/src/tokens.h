@@ -3,6 +3,7 @@
 #define TREE_SITTER_JS_SCRIPT_TOKENS_H
 
 #include <stdint.h>
+#include "tree_sitter/parser.h"
 
 enum Token {
   FUNCTION_TO_FUNCTION,
@@ -178,6 +179,24 @@ enum Token {
   IN,
   INSTANCEOF,
   TOKEN_COUNT,
+};
+
+static const TSCharacterRange line_terminators[] = {
+  {0xa, 0xa},
+  {0xd, 0xd},
+  {0x2028, 0x2029},
+};
+static const TSCharacterRange whitespace_ranges[] = {
+  {0x9, 0xd},
+  {0x20, 0x20},
+  {0xa0, 0xa0},
+  {0x1680, 0x1680},
+  {0x2000, 0x200a},
+  {0x2028, 0x2029},
+  {0x202f, 0x202f},
+  {0x205f, 0x205f},
+  {0x3000, 0x3000},
+  {0xfeff, 0xfeff},
 };
 
 static const unsigned char ascii_identifier_kind[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 2, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0};

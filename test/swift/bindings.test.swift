@@ -62,11 +62,8 @@ final class TreeSitterJavascriptTests: XCTestCase {
       },
       "Missing \(target) resources in \(products.path)")
     let root = Bundle(url: resources)?.resourceURL ?? resources
-    let queries = root.appendingPathComponent("queries")
-    let common = try Data(
-      contentsOf: queries.appendingPathComponent("highlights.scm"))
-    let specific = try Data(
-      contentsOf: queries.appendingPathComponent("\(grammar)/highlights.scm"))
-    return common + specific
+    return try Data(
+      contentsOf: root.appendingPathComponent(
+        "queries/\(grammar)/highlights.scm"))
   }
 }

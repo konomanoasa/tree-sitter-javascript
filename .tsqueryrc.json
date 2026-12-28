@@ -1,8 +1,8 @@
 {
   "parser_install_directories": ["parsers"],
   "language_retrieval_patterns": [
-    "queries/([^/]+)/[^/]+[.]scm$",
-    "/(queries)/[^/]+[.]scm$"
+    "(?:^|/)(js_script)/queries/[^/]+[.]scm$",
+    "(?:^|/)(queries)/[^/]+[.]scm$"
   ],
   "parser_aliases": {
     "queries": "js_module"

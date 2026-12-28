@@ -305,6 +305,27 @@ test("nodes start at their first token and end at their last when semicolons are
   }
 });
 
+test("ECMAScript spaces preserve return arguments and only line terminators end the statement", () => {
+  for (const parser of [createParser(js_script), createParser(js_module)]) {
+    for (const [space, argument] of [
+      ["\u00a0", "123"],
+      ["\u200a", "123"],
+      ["\ufeff", "123"],
+      ["\u2028", undefined],
+      ["\u2029", undefined],
+    ]) {
+      const source = `function f(){return${space}123}`;
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      const statement = root.descendantsOfType("return_statement")[0];
+      assert.equal(statement.childForFieldName("argument")?.text, argument);
+    }
+    for (const source of ["const\u0085x=1;", "const\u200bx=1;"]) {
+      assert.equal(parser.parse(source).rootNode.hasError, true, source);
+    }
+  }
+});
+
 test("comment markers and bodies retain their ranges next to templates and regular expressions", () => {
   for (const parser of [createParser(js_script), createParser(js_module)]) {
     const source = `#!run\r\n/*a**b*/const x = \`\${ /a/.source }\`; /**/ // note\u2028//`;
@@ -342,8 +363,8 @@ test("invalid UTF-8 triggers recovery where U+FFFD, NUL and isolated surrogates 
   using runner = createTreeSitter();
   const input = join(runner.directory, "source.js");
   for (const { scope, language } of [
-    { scope: "source.js", language: js_module },
-    { scope: "source.js.script", language: js_script },
+    { scope: "source.js_module", language: js_module },
+    { scope: "source.js_script", language: js_script },
   ]) {
     const parser = createParser(language);
     for (const [before, after] of [

@@ -297857,7 +297857,7 @@ TS_PUBLIC const TSLanguage *tree_sitter_js_script(void) {
     .max_reserved_word_set_size = 46,
     .metadata = {
       .major_version = 0,
-      .minor_version = 8,
+      .minor_version = 9,
       .patch_version = 0,
     },
   };

@@ -60,7 +60,7 @@ test("grammar registrations match the supported languages", () => {
     {
       name: "js_module",
       title: "ECMAScript Module",
-      scope: "source.js_module",
+      scope: "source.js",
       path: ".",
       "file-types": ["js"],
       highlights: "queries/highlights.scm",
@@ -77,7 +77,7 @@ test("grammar registrations match the supported languages", () => {
     {
       name: "js_script",
       title: "ECMAScript Script",
-      scope: "source.js_script",
+      scope: "source.js.script",
       path: "js_script",
       highlights: "js_script/queries/highlights.scm",
       "external-files": [

@@ -11,8 +11,8 @@ test("invalid UTF-8 triggers recovery where U+FFFD, NUL and isolated surrogates 
   using runner = createTreeSitter();
   const input = join(runner.directory, "source.js");
   for (const { scope, language } of [
-    { scope: "source.js_module", language: js_module },
-    { scope: "source.js_script", language: js_script },
+    { scope: "source.js", language: js_module },
+    { scope: "source.js.script", language: js_script },
   ]) {
     const parser = createParser(language);
     for (const [before, after] of [

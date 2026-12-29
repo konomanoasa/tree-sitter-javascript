@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -6,21 +6,31 @@ import {
   diagnosticTimeoutMs,
   llvmCommands,
   run,
+  scannerContract,
+  variants,
 } from "./configure-clangd.js";
-import { grammars, root, tokenName } from "./tree-sitter.js";
+import { tokenName } from "./generate.js";
+import { packageName, sharedTokens } from "./tree-sitter.js";
 
+const standards = ["c99", "c17"];
 const warnings = ["-Wall", "-Wextra", "-Werror", "-pedantic"];
-const scanners = grammars.map(({ path }) => join(path, "src", "scanner.c"));
-const contract = "test/scanner.test.c";
+const sanitizer = [
+  "-O1",
+  "-g",
+  "-fsanitize=address,undefined",
+  "-fno-sanitize-recover=all",
+  "-fno-omit-frame-pointer",
+];
+const stem = packageName.replace(/^tree-sitter-/, "").replaceAll("-", "_");
 const sources = [
-  "bindings/c/tree_sitter/tree-sitter-javascript.h",
+  `bindings/c/tree_sitter/${packageName}.h`,
   "bindings/node/binding.cc",
   "bindings/python/binding.c",
-  "bindings/swift/javascript.h",
-  ...scanners,
-  "common/scanner.h",
+  `bindings/swift/${stem}.h`,
+  ...new Set(variants.flatMap(({ headers }) => headers)),
+  ...variants.map((variant) => variant.source),
   "test/c/bindings.test.c",
-  contract,
+  scannerContract,
 ];
 
 function versionMajor(command) {
@@ -42,60 +52,109 @@ function checkExternalTokenOrder(clang, directory, src) {
   );
   const path = join(directory, "token-order.c");
   writeFileSync(path, ['#include "tokens.h"', ...assertions, ""].join("\n"));
-  for (const standard of ["c99", "c17"])
+  for (const standard of standards)
     run(clang, [
       `-std=${standard}`,
       ...warnings,
       "-I",
-      src,
+      sharedTokens ? "common" : src,
       "-fsyntax-only",
       path,
     ]);
 }
 
-function checkAllocatorSymbols(clang, directory, scanner) {
-  const object = join(directory, "scanner.o");
+function checkAllocatorSymbols(clang, source) {
+  using directory = mkdtempDisposableSync(
+    join(tmpdir(), `${packageName}-scanner-`),
+  );
+  const object = join(directory.path, "scanner.o");
   run(clang, [
     "-std=c17",
     ...warnings,
     "-DTREE_SITTER_REUSE_ALLOCATOR",
     "-c",
-    scanner,
+    source,
     "-o",
     object,
   ]);
-  const output = run("nm", ["-u", object], { stdio: "pipe" }).stdout;
+  const nm = process.platform === "win32" ? "llvm-nm" : "nm";
+  const { stdout } = run(nm, ["-u", object], { stdio: "pipe" });
   const symbols = new Set(
-    output
+    stdout
       .trim()
-      .split("\n")
-      .map((line) => line.trim().split(/ +/).at(-1)?.replace(/^_/, "")),
+      .split(/\r?\n/)
+      .map((line) => line.trim().split(/\s+/).at(-1)?.replace(/^_/, "")),
   );
   const allocators = ["malloc", "calloc", "realloc", "free"];
-  if (
-    allocators.some((name) => symbols.has(name)) ||
-    !allocators.some((name) => symbols.has(`ts_current_${name}`))
-  )
-    throw new Error("Scanner must use the Tree-sitter allocator.");
+  if (allocators.some((name) => symbols.has(name)))
+    throw new Error(`${source} bypasses the Tree-sitter allocator.`);
+  if (!allocators.some((name) => symbols.has(`ts_current_${name}`)))
+    throw new Error(`${source} does not reference the Tree-sitter allocator.`);
+}
+
+function checkDiagnostics(clang, clangd) {
+  configureClangd(clang);
+  for (const source of sources) {
+    run(clangd, ["--log=error", "--tweaks=", `--check=${source}`], {
+      timeout: diagnosticTimeoutMs,
+    });
+  }
+  const flags = ["-std=c17", ...warnings, "-fsyntax-only"];
+  for (const variant of variants) {
+    run(clang, [...flags, variant.source]);
+    for (const header of variant.headers)
+      run(clang, [...flags, ...variant.headerArguments, header]);
+    run(clang, [...flags, ...variant.contractArguments, scannerContract]);
+    if (variant.reuseAllocator) checkAllocatorSymbols(clang, variant.source);
+  }
+}
+
+function testScanners(clang, sanitize) {
+  using directory = mkdtempDisposableSync(
+    join(tmpdir(), `${packageName}-scanner-`),
+  );
+  const binary = join(
+    directory.path,
+    process.platform === "win32" ? "scanner.exe" : "scanner",
+  );
+  for (const variant of variants)
+    checkExternalTokenOrder(clang, directory.path, variant.includeDirectory);
+  for (const standard of standards) {
+    const flags = [`-std=${standard}`, ...warnings];
+    for (const variant of variants) {
+      run(clang, [...flags, "-fsyntax-only", variant.source]);
+      for (const reuse of variant.reuseAllocator ? [false, true] : [false]) {
+        run(clang, [
+          ...flags,
+          ...(sanitize ? sanitizer : []),
+          ...variant.contractArguments,
+          ...(reuse ? ["-DTREE_SITTER_REUSE_ALLOCATOR"] : []),
+          scannerContract,
+          "-o",
+          binary,
+        ]);
+        run(binary, []);
+      }
+    }
+  }
 }
 
 function main(args) {
+  const [mode] = args;
   if (
     args.length > 1 ||
-    (args.length === 1 &&
-      !["--write", "--test", "--sanitize"].includes(args[0]))
-  ) {
+    ![undefined, "--write", "--test", "--sanitize"].includes(mode)
+  )
     throw new Error(
       "Usage: node scripts/check-c.js [--write | --test | --sanitize]",
     );
-  }
-  const [mode] = args;
-  const testing = ["--test", "--sanitize"].includes(args[0]);
+  const testing = mode === "--test" || mode === "--sanitize";
   const { clang, clangd, clangFormat } = llvmCommands(testing);
-  if (
-    !testing &&
-    new Set([clang, clangd, clangFormat].map(versionMajor)).size !== 1
-  )
+  if (testing) {
+    testScanners(clang, mode === "--sanitize");
+    return;
+  }
+  if (new Set([clang, clangd, clangFormat].map(versionMajor)).size !== 1)
     throw new Error(
       "clang, clangd, and clang-format must use the same LLVM major version.",
     );
@@ -103,54 +162,8 @@ function main(args) {
     run(clangFormat, ["-i", ...sources]);
     return;
   }
-  const directory = mkdtempSync(join(tmpdir(), "javascript-scanner-"));
-  try {
-    if (!mode) {
-      configureClangd(clang);
-      for (const source of sources) {
-        run(clangd, ["--log=error", "--tweaks=", `--check=${source}`], {
-          timeout: diagnosticTimeoutMs,
-        });
-      }
-      for (const scanner of scanners)
-        checkAllocatorSymbols(clang, directory, scanner);
-      run(clangFormat, ["--dry-run", "--Werror", ...sources]);
-      return;
-    }
-    for (const { path } of grammars)
-      checkExternalTokenOrder(clang, directory, join(root, path, "src"));
-    const sanitizer =
-      mode === "--sanitize"
-        ? [
-            "-O1",
-            "-g",
-            "-fsanitize=address,undefined",
-            "-fno-omit-frame-pointer",
-            "-fno-sanitize-recover=all",
-          ]
-        : [];
-    const binary = join(
-      directory,
-      process.platform === "win32" ? "scanner.exe" : "scanner",
-    );
-    for (const standard of ["c99", "c17"])
-      for (const allocator of [[], ["-DTREE_SITTER_REUSE_ALLOCATOR"]])
-        for (const language of [[], ["-DTEST_SCRIPT"]]) {
-          run(clang, [
-            `-std=${standard}`,
-            ...warnings,
-            ...sanitizer,
-            ...allocator,
-            ...language,
-            contract,
-            "-o",
-            binary,
-          ]);
-          run(binary, []);
-        }
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+  checkDiagnostics(clang, clangd);
+  run(clangFormat, ["--dry-run", "--Werror", ...sources]);
 }
 
 if (import.meta.main) {

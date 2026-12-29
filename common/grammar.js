@@ -11,7 +11,6 @@ const reservedWords = [
   "yield",
 ].sort();
 
-// Lower immediate token precedence to preserve names, numbers and braces during recovery.
 function immediate(content) {
   return token.immediate(prec(-1, content));
 }
@@ -157,7 +156,7 @@ function updateExpression($, script) {
     ),
     seq(argument, postfix),
     ...(script
-      ? // Recovery can silently insert one _non_strict.
+      ? // Recovery can insert one _non_strict.
         [
           seq(
             field("argument", $._call_target),
@@ -226,7 +225,7 @@ function withPublicNames(rules) {
   );
 }
 
-// Two _unmatchable tokens prevent recovery from completing a state-sharing alternative.
+// Recovery can insert one _unmatchable, so use two.
 const expressions = {
   _expression: ($) => choice($._assignment, $.sequence_expression),
   sequence_expression: ($) =>
@@ -424,7 +423,6 @@ const expressions = {
   continued_access: ($) => access($, $._optional_chain),
   continued_call: ($) => call($, $._optional_chain, false),
   _argument: ($) => choice($._assignment, $.spread_element),
-  // Isolate empty calls so recovery cannot absorb later tokens as arguments.
   _open_arguments: () => "(",
   arguments: ($) =>
     choice(seq($._open_arguments, ")"), seq("(", commaList($._argument), ")")),
@@ -621,7 +619,7 @@ function functionRules(script) {
       choice(
         $[`_restore_${context}`],
         $._closer,
-        // The alias keeps the next member name out of node-types.json.
+        // Keep the next member name out of node-types.json.
         seq(alias($.identifier, ";"), $._unmatchable, $._unmatchable),
       );
   for (const kind of functionKinds) {
@@ -639,7 +637,6 @@ function functionRules(script) {
           ...(asynchronous ? [$._async_declaration_start] : []),
           ...head($),
           field("name", $._binding_identifier),
-          // A required token after the brace prevents missing-brace recovery at EOF.
           choice(
             $[`_${kind}_scope`],
             $[`_${kind}_scope_from_${script ? "script" : "module"}`],

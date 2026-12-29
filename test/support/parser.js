@@ -13,12 +13,13 @@ function point(source, index) {
   return { row: lines.length - 1, column: lines.at(-1).length };
 }
 
-export function replace(tree, source, before, after) {
-  const startIndex = source.indexOf(before);
-  assert.notEqual(startIndex, -1, before);
-  const oldEndIndex = startIndex + before.length;
-  const newEndIndex = startIndex + after.length;
-  const next = source.slice(0, startIndex) + after + source.slice(oldEndIndex);
+function editTree(tree, source, startIndex, deleteCount, insert) {
+  const oldEndIndex = startIndex + deleteCount;
+  assert.ok(
+    startIndex >= 0 && deleteCount >= 0 && oldEndIndex <= source.length,
+  );
+  const newEndIndex = startIndex + insert.length;
+  const next = source.slice(0, startIndex) + insert + source.slice(oldEndIndex);
   tree.edit({
     startIndex,
     oldEndIndex,
@@ -28,4 +29,10 @@ export function replace(tree, source, before, after) {
     newEndPosition: point(next, newEndIndex),
   });
   return next;
+}
+
+export function replace(tree, source, before, after) {
+  const startIndex = source.indexOf(before);
+  assert.notEqual(startIndex, -1, before);
+  return editTree(tree, source, startIndex, before.length, after);
 }

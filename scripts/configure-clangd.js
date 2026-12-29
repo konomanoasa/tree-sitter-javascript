@@ -9,11 +9,35 @@ import {
 } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { root } from "./tree-sitter.js";
+import { grammars, root } from "./tree-sitter.js";
 
 const commandTimeoutMs = 60_000;
 export const diagnosticTimeoutMs = 180_000;
 const commandOutputLimitBytes = 64 * 1024 * 1024;
+
+export const scannerContract = "test/scanner.test.c";
+
+export const variants = grammars.map((grammar) => {
+  const includeDirectory = join(root, grammar.path, "src");
+  const source = join(includeDirectory, "scanner.c");
+  const headers = grammar.externalFiles
+    .filter((file) => file.endsWith(".h") && !file.endsWith("/tokens.h"))
+    .map((file) => join(root, file));
+  const dialect = grammar.name === "js_script";
+  return {
+    name: grammar.name,
+    includeDirectory,
+    source,
+    headers,
+    headerArguments: dialect
+      ? ["-xc-header", "-DECMASCRIPT_SCRIPT"]
+      : ["-xc-header"],
+    contractArguments: dialect ? ["-DTEST_SCRIPT"] : [],
+    reuseAllocator: [source, ...headers].some((file) =>
+      readFileSync(file, "utf8").includes("tree_sitter/alloc.h"),
+    ),
+  };
+});
 
 export function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
@@ -174,12 +198,16 @@ function pythonBindingCommand(clang) {
 }
 
 export function configureClangd(clang) {
+  const variant = variants.find(({ name }) => name === "js_module");
+  if (!variant) throw new Error("Missing representative grammar for clangd.");
   const commands = [
     ...readCommands(configureCBinding()),
     nodeBindingCommand(),
     pythonBindingCommand(clang),
-    cCommand(clang, "common/scanner.h", ["-xc-header"]),
-    cCommand(clang, "test/scanner.test.c"),
+    ...variant.headers.map((file) =>
+      cCommand(clang, file, variant.headerArguments),
+    ),
+    cCommand(clang, scannerContract, variant.contractArguments),
   ];
   writeFileSync(
     join(root, "compile_commands.json"),

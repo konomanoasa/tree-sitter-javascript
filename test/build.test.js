@@ -11,10 +11,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, posix } from "node:path";
+import { dirname, join, normalize } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createTreeSitter } from "../scripts/tree-sitter.js";
+import { copyFiles, createTreeSitter } from "../scripts/tree-sitter.js";
 import {
   assertLicenses,
   configuration,
@@ -55,31 +55,52 @@ test("npm metadata matches the grammar, lockfile and license", {
   });
 });
 
-test("grammar names, scopes, paths and file types match the supported languages", () => {
-  assert.deepEqual(
-    configuration.grammars.map(
-      ({ name, scope, path, "file-types": fileTypes }) => [
-        name,
-        scope,
-        path,
-        fileTypes,
+test("grammar registrations match the supported languages", () => {
+  assert.deepEqual(configuration.grammars, [
+    {
+      name: "js_module",
+      title: "ECMAScript Module",
+      scope: "source.js_module",
+      path: ".",
+      "file-types": ["js"],
+      highlights: "queries/highlights.scm",
+      "external-files": [
+        "common/grammar.js",
+        "common/scanner.h",
+        "common/tokens.json",
+        "src/tokens.h",
+        "unicode/characters.js",
+        "unicode/properties.json",
+        "unicode/ranges.js",
       ],
-    ),
-    [
-      ["js_module", "source.js_module", ".", ["js"]],
-      ["js_script", "source.js_script", "js_script", undefined],
-    ],
-  );
+    },
+    {
+      name: "js_script",
+      title: "ECMAScript Script",
+      scope: "source.js_script",
+      path: "js_script",
+      highlights: "js_script/queries/highlights.scm",
+      "external-files": [
+        "common/grammar.js",
+        "common/scanner.h",
+        "common/tokens.json",
+        "js_script/src/tokens.h",
+        "unicode/characters.js",
+        "unicode/properties.json",
+        "unicode/ranges.js",
+      ],
+    },
+  ]);
 });
 
 test("each grammar has its own highlight query and matching Swift resource", () => {
-  for (const { name, path, highlights } of configuration.grammars) {
-    assert.equal(highlights, posix.join(path, "queries/highlights.scm"));
+  for (const { name, highlights } of configuration.grammars) {
     assert.deepEqual(
       readFileSync(
         join(root, "bindings/swift/queries", name, "highlights.scm"),
       ),
       readFileSync(join(root, highlights)),
+      name,
     );
   }
 });
@@ -93,42 +114,43 @@ function checkGenerated(directory, expectedStatus) {
   ).stderr;
 }
 
-test("generation reports stale, missing and extra files without rewriting them", {
+test("generation reports changes and missing files without rewriting them", {
   skip: !referencePlatform,
 }, () => {
   const cache = join(root, "node_modules", ".cache");
   mkdirSync(cache, { recursive: true });
   using scratch = mkdtempDisposableSync(join(cache, "generated-check-"));
   const directory = scratch.path;
-  const paths = new Set([
-    "bindings/swift/queries",
-    "package.json",
-    "scripts",
-    "tree-sitter.json",
-  ]);
-  for (const {
-    path,
-    highlights,
-    "external-files": files,
-  } of configuration.grammars) {
-    paths.add(highlights);
-    paths.add(join(path, "grammar.js"));
-    paths.add(join(path, "src"));
-    for (const file of files) paths.add(file);
-  }
-  for (const path of paths)
-    cpSync(join(root, path), join(directory, path), { recursive: true });
-
+  const { grammars } = configuration;
+  copyFiles(
+    [
+      "bindings/swift/queries",
+      "package.json",
+      "scripts",
+      "tree-sitter.json",
+      ...grammars.flatMap(({ path, highlights, "external-files": files }) => [
+        join(path, "grammar.js"),
+        join(path, "src"),
+        highlights,
+        ...files,
+      ]),
+    ],
+    directory,
+  );
   checkGenerated(directory, 0);
 
-  const staleFiles = configuration.grammars.flatMap(({ path }) =>
-    ["node-types.json", "tokens.h"].map((file) => join(path, "src", file)),
+  const headers = ["js_script/src/tokens.h", "src/tokens.h"].map((file) =>
+    normalize(file),
   );
-  const missingFiles = configuration.grammars.map(({ path }) =>
+  const staleFiles = [
+    ...headers,
+    ...grammars.map(({ path }) => join(path, "src", "node-types.json")),
+  ];
+  const missingFiles = grammars.map(({ path }) =>
     join(path, "src", "parser.c"),
   );
   const swift = join("bindings", "swift", "queries");
-  const [first, second] = configuration.grammars;
+  const [first, second] = grammars;
   staleFiles.push(join(swift, first.name, "highlights.scm"));
   missingFiles.push(join(swift, second.name, "highlights.scm"));
   const extra = join(swift, "extra.scm");
@@ -256,7 +278,7 @@ syncBuiltinESMExports();
   });
 }
 
-test("npm archives reproduce all generated files for every grammar", () => {
+test("npm archives reproduce all generated files", () => {
   using scratch = mkdtempDisposableSync(join(tmpdir(), "grammar-dist-"));
   const directory = scratch.path;
   const source = unpackNpmArchive(directory);

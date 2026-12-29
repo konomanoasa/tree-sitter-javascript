@@ -513,7 +513,7 @@ scan_regexp(RegexpState *regexp, TSLexer *lexer, const bool *valid) {
     scan_brace(lexer, valid);
 }
 
-// Match the context and scope order in grammar.js.
+// Follow grammar.js context and scope order.
 enum Context {
   FUNCTION,
   ASYNC_FUNCTION,
@@ -672,7 +672,6 @@ static inline unsigned serialize(void *payload, char *buffer) {
     (scanner->arrow_possible << 4));
   for (unsigned i = 0; i < 4; ++i)
     buffer[2 + i] = (char)(regexp->capture_count >> (8 * i));
-  // Empty state allows reuse as if parsing had just started.
   return buffer[0] || buffer[1] ? 6 : 0;
 }
 

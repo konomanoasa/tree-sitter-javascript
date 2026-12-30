@@ -1449,6 +1449,7 @@ static inline bool
 scan_boundary(ScannerState *scanner, TSLexer *lexer, const bool *valid) {
   int32_t first = lexer->lookahead;
   lexer->mark_end(lexer);
+  if (emit(lexer, valid, ASSIGNMENT_VALUE_START)) return true;
   if (valid[SOURCE_START]) {
     lexer->result_symbol = SOURCE_START;
     if (take(lexer, '#') && take(lexer, '!')) {

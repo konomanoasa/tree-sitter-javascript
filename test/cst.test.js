@@ -94,9 +94,9 @@ var x = 1, [y] = z;
 let [v] = 1;
 for (const k of [1]);
 try {} catch (e) {} finally {}
-class C { static async *m(a = 1) {} static { f(); } }
+class C { static async *m(a = /**/ 1) {} static { f(); } }
 function f({ p, ...q }, ...r) { return new r.s(...q)?.t; }
-[g.h = 1, ...j] = ({ n: o } = async (u) => u);
+[g.h = /**/ 1, ...j] = /**/ ({ n: o } = async (u) => u);
 \u0061_ = 1_0.5e1;
 /(?<a>b|c){1,2}?\k<a>\1\u0041[d-e]/;
 /(?i-m:[f&&g--h])\p{L}\u{41}(?<=i)/u;

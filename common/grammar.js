@@ -92,6 +92,15 @@ function call($, callee, optionalChain) {
   );
 }
 
+function assignmentWithoutYield($) {
+  return choice(
+    $._short_circuit,
+    $.conditional_expression,
+    $.assignment_expression,
+    $.arrow_function,
+  );
+}
+
 function assignmentExpression($, script) {
   const operators = [
     "=",
@@ -108,26 +117,21 @@ function assignmentExpression($, script) {
     "|=",
     "^=",
   ];
+  const assign = (left, operator, ...checks) =>
+    seq(
+      field("left", left),
+      field("operator", operator),
+      ...checks,
+      $._assignment_value,
+    );
   return choice(
-    infix(
-      $._assignable,
-      choice(...operators, "&&=", "||=", "??="),
-      $._assignment,
-    ),
-    infix(
+    assign($._assignable, choice(...operators, "&&=", "||=", "??=")),
+    assign(
       choice($.assignment_array_pattern, $.assignment_object_pattern),
       "=",
-      $._assignment,
     ),
     ...(script
-      ? [
-          seq(
-            field("left", $._call_target),
-            field("operator", choice(...operators)),
-            $._non_strict,
-            field("right", $._assignment),
-          ),
-        ]
+      ? [assign($._call_target, choice(...operators), $._non_strict)]
       : []),
   );
 }
@@ -231,14 +235,13 @@ const expressions = {
   sequence_expression: ($) =>
     seq($._assignment, repeat1(seq(",", $._assignment))),
   _assignment: ($) => choice($._assignment_without_yield, $.yield_expression),
-  _assignment_without_yield: ($) =>
-    choice(
-      $._short_circuit,
-      $.conditional_expression,
-      $.assignment_expression,
-      $.arrow_function,
-    ),
+  _assignment_without_yield: assignmentWithoutYield,
   assignment_expression: ($) => assignmentExpression($),
+  _assignment_value: ($) =>
+    seq(
+      $._assignment_value_start,
+      field("right", choice(assignmentWithoutYield($), $.yield_expression)),
+    ),
   _assignable: ($) =>
     choice(
       $._binding_identifier,
@@ -257,11 +260,7 @@ const expressions = {
   _assignment_element: ($) =>
     choice($._assignment_target, $.assignment_default),
   assignment_default: ($) =>
-    seq(
-      field("left", $._assignment_target),
-      "=",
-      field("right", $._assignment),
-    ),
+    seq(field("left", $._assignment_target), "=", $._assignment_value),
   assignment_rest: ($) => seq("...", field("argument", $._assignment_target)),
   assignment_array_pattern: ($) =>
     patternList("[", $._assignment_element, $.assignment_rest, "]"),
@@ -1005,7 +1004,7 @@ const parameterRules = {
     choice($._binding_identifier, $.array_pattern, $.object_pattern),
   _binding_element: ($) => choice($._binding, $.assignment_pattern),
   assignment_pattern: ($) =>
-    seq(field("left", $._binding), "=", field("right", $._assignment)),
+    seq(field("left", $._binding), "=", $._assignment_value),
   rest_pattern: ($) => seq("...", field("argument", $._binding)),
   array_pattern: ($) =>
     patternList("[", $._binding_element, $.rest_pattern, "]"),
@@ -1041,6 +1040,7 @@ function withoutIn(rules) {
     "_assignment",
     "_assignment_without_yield",
     "assignment_expression",
+    "_assignment_value",
     "conditional_expression",
     "_short_circuit",
     "coalesce",
@@ -1941,6 +1941,7 @@ export default function defineGrammar(goal) {
       $._asi,
       $._restricted_operand,
       $._expression_start,
+      $._assignment_value_start,
       $._end,
       $._async_declaration_start,
       $._postfix_increment,

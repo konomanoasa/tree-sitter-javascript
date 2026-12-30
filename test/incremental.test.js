@@ -11,6 +11,22 @@ const cases = [
   ...[js_module, js_script].map((language) => ({
     name:
       language === js_module
+        ? "Module reclassifies assignments and parameter defaults across trailing comments"
+        : "Script reclassifies assignments and parameter defaults across trailing comments",
+    language,
+    initial: "(a = 1 /**/ /*tail*/) => 0;",
+    edits: [
+      ["1", "2", false],
+      [" => 0", "", false],
+      ["a = 2", "[a] = 2", false],
+      ["2", "", true],
+      ["= ", "= f(x) ", false],
+      [");", ") => 0;", false],
+    ],
+  })),
+  ...[js_module, js_script].map((language) => ({
+    name:
+      language === js_module
         ? "Module rechecks division after replacing a function expression with a regexp"
         : "Script rechecks division after replacing a function expression with a regexp",
     language,

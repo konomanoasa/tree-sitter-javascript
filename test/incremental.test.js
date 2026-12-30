@@ -499,7 +499,7 @@ for (const entry of cases) {
   });
 }
 
-test("UTF-8 byte edits reclassify a hashbang terminator and a return keyword", () => {
+test("UTF-8 byte edits reclassify a hashbang terminator, a return keyword and the end of an escaped name", () => {
   using runner = createTreeSitter();
   const input = join(runner.directory, "module.js");
   function parse(source, edits) {
@@ -511,10 +511,13 @@ test("UTF-8 byte edits reclassify a hashbang terminator and a return keyword", (
   }
 
   const edited = parse(
-    "#!x\u2028\u202fy;\nfunction f(){return\u2028a\u200cx;}",
-    ["--edits", "1,21 4 ", "0,5 3 "],
+    "#!x\u2028\u202fy;\nfunction f(){return\u2028a\u200cx;}\na.\\u0062\u2028c\u200cd;",
+    ["--edits", "2,10 4 ", "1,21 4 ", "0,5 3 "],
   );
-  const fresh = parse("#!x\u202fy;\nfunction f(){return\u200cx;}", []);
+  const fresh = parse(
+    "#!x\u202fy;\nfunction f(){return\u200cx;}\na.\\u0062\u200cd;",
+    [],
+  );
   assert.equal(edited, fresh);
 });
 

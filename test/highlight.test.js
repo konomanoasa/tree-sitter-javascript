@@ -78,10 +78,13 @@ for (const [goal, language] of Object.entries({ js_module, js_script })) {
       "x ? y :": ["x variable", "y variable"],
       "1e": ["1 number", "e number"],
       "x.": ["x variable"],
-      "x in": ["x variable"],
+      "x in": ["x variable", "in keyword"],
       "x = {": ["x variable"],
       "`a${x": ["` punctuation.delimiter", "a string", "x variable"],
       "/\\p": ["\\p character.special"],
+      ...(language === js_module && {
+        "export default": ["export keyword.import", "default keyword"],
+      }),
     })) {
       const roles = new Map();
       for (const { name, node } of query.captures(

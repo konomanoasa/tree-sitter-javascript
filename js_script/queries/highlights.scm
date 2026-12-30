@@ -105,6 +105,7 @@
   "debugger"
   "break"
   "continue"
+  "in"
 ] @keyword
 
 [

@@ -105,6 +105,7 @@
   "debugger"
   "break"
   "continue"
+  "in"
 ] @keyword
 
 [
@@ -760,6 +761,8 @@
   "from"
   "with"
 ] @keyword.import
+
+"default" @keyword
 
 (export_declaration
   "default" @keyword.import)

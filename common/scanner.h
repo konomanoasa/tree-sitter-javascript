@@ -157,7 +157,7 @@ typedef struct {
 static inline bool read_word(TSLexer *lexer, Lexeme *lexeme) {
   size_t length = 0;
   unsigned minimum = 2;
-  do {
+  for (;;) {
     uint32_t c = (uint32_t)lexer->lookahead;
     if (c == '\\') {
       advance(lexer);
@@ -178,17 +178,16 @@ static inline bool read_word(TSLexer *lexer, Lexeme *lexeme) {
     }
     if (length < 15) lexeme->text[length++] = c < 128 ? (char)c : '\1';
     minimum = 1;
-  } while (!at_eof(lexer));
+  }
   return minimum == 1;
 }
 
 static inline bool
 read_name_text(TSLexer *lexer, unsigned minimum, bool any_supplementary) {
   bool any = false;
-  while (!at_eof(lexer)) {
+  for (;;) {
     int32_t c = lexer->lookahead;
-    if (!starts_supplementary(c) && identifier_kind((uint32_t)c) < minimum)
-      break;
+    if (c < 0x80 && identifier_kind((uint32_t)c) < minimum) break;
     uint32_t scalar = take_scalar(lexer);
     if (
       !(any_supplementary && scalar > 0xffff) &&

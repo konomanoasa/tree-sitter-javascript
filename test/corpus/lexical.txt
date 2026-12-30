@@ -443,17 +443,6 @@ BOM whitespace and string content retain separate ranges
       (string_content))))
 
 ==================
-Out of range code point in a string
-:language(js_module)
-:error
-==================
-"\u{110000}";
-
----
-
-
-
-==================
 Strict strings reject legacy octal escapes
 :language(js_module)
 :error

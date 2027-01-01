@@ -244,7 +244,7 @@ static inline bool is_class_control_letter(int32_t character) {
 static inline bool is_one_of(const char *characters, int32_t character) {
   return character > 0 &&
     character < 128 &&
-    strchr(characters, character) != NULL;
+    memchr(characters, character, strlen(characters)) != NULL;
 }
 
 static inline void skip_ascii_digits(TSLexer *lexer) {
